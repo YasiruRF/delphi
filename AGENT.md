@@ -79,6 +79,23 @@ Each team's own `README.md` (`extraction/README.md`, `graph/README.md`) states
 exactly what it owns and where its boundary is — check the relevant one
 before adding code to either folder.
 
+## Keep a progress log
+
+After implementing or completing any meaningful piece of work, add a short,
+dated entry to the relevant `PROGRESS.md` — what got built, in plain terms,
+and what it unblocks next. This is not a substitute for `git log` (commit
+messages still explain the *why* of each change) — it's a faster, human-readable
+answer to "what's done so far" than reconstructing it from commit history,
+for teammates and future sessions picking up the work cold.
+
+- `PROGRESS.md` (root) — whole-project milestones only (architecture decisions,
+  scaffolding, things that affect both teams).
+- `extraction/PROGRESS.md` — extraction team's own progress.
+- `graph/PROGRESS.md` — graph team's own progress.
+
+Update the log in the same piece of work that made the progress, not as an
+afterthought later — if it's worth doing, it's worth a line the same session.
+
 ## Working notes
 
 - Treat `Architecture.md` as the living design doc — if the architecture changes, that file gets updated, not this one. This file is operational ground rules only.

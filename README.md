@@ -12,6 +12,7 @@ is read-only, always.
 Ashen_Era_Archive/   the document corpus — READ-ONLY, never modify
 Architecture.md      the system design (source of truth for how this works)
 AGENT.md             standing rules for working in this repo
+PROGRESS.md          running log of what's been built so far (whole-project milestones)
 shared/              the Fact contract both teams build against
 extraction/          Team 1 — OCR + prose extraction (raw docs -> Facts)
 graph/               Team 2 — wiki parsing, embeddings, graph DB, querying (Facts -> answers)
