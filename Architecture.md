@@ -1,4 +1,5 @@
-# System Architecture: The Ashen Era Knowledge Engine
+# Delphi
+### System Architecture: The Ashen Era Knowledge Engine
 ### How we answer questions that no single document can answer alone
 ### (Track 1B — Connecting Facts Across Thousands of Pages)
 

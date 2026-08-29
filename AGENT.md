@@ -2,7 +2,7 @@
 
 ## What this project is
 
-Building the Ashen Era Knowledge Engine for Track 1B — "Connecting Facts Across Thousands of Pages." `Architecture.md` (repo root) is the agreed design and the source of truth: a knowledge graph built eagerly from `Ashen_Era_Archive/wiki/`'s fact-tables, extended lazily (on-demand, only when a query hits a gap) from `chronicles/`, `codex/`, and `ephemera/`, traversed via a real graph database's query language, with source-trust tiering and alias/nickname merging. Read it before making any design decision — don't re-derive the architecture from scratch or diverge from it without discussing the change first.
+Project name: **Delphi**. Building the Ashen Era Knowledge Engine for Track 1B — "Connecting Facts Across Thousands of Pages." `Architecture.md` (repo root) is the agreed design and the source of truth: a knowledge graph built eagerly from `Ashen_Era_Archive/wiki/`'s fact-tables, extended lazily (on-demand, only when a query hits a gap) from `chronicles/`, `codex/`, and `ephemera/`, traversed via a real graph database's query language, with source-trust tiering and alias/nickname merging. Read it before making any design decision — don't re-derive the architecture from scratch or diverge from it without discussing the change first.
 
 ## Agent behavior
 
