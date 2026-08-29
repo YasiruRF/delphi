@@ -1,0 +1,21 @@
+# Generated build artifacts — never mix with the raw corpus (see AGENT.md)
+build/
+index/
+*.db
+*.sqlite
+*.sqlite3
+
+# Caches, logs
+__pycache__/
+*.pyc
+.pytest_cache/
+*.log
+
+# Environments / secrets
+.venv/
+venv/
+.env
+.env.*
+
+# OS / editor cruft
+.DS_Store
