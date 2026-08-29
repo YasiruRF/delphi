@@ -1,0 +1,18 @@
+# Extraction team's own dependencies. Owned by this team — change freely,
+# no need to coordinate with graph/requirements.txt.
+#
+# Placeholders below — swap for whatever the team actually picks.
+
+pytest>=8.0
+
+# OCR (scanned PDFs in ephemera/*.scan.pdf)
+pytesseract>=0.3
+pdf2image>=1.17
+
+# Non-scanned PDF / DOCX text extraction
+pdfplumber>=0.11
+python-docx>=1.1
+
+# LLM client for the AI reading assistant — pick one, delete the other
+anthropic>=0.40
+# openai>=1.50

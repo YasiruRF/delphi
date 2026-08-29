@@ -63,6 +63,22 @@ This is the competition-provided document corpus. It must stay byte-for-byte exa
 - No LLM API key (e.g. `ANTHROPIC_API_KEY`) is set in this environment. Ask which model/provider to use for extraction and synthesis rather than assuming, and always read the key from the environment — never hardcode one in source or commit one to a file.
 - This directory is not a git repository yet. Don't run `git init` or make any commits without being asked first.
 
+## Project layout
+
+Two teams, two folders, one shared contract — see root `README.md` for the
+full explanation:
+
+- `extraction/` — OCR + prose extraction (raw archive documents -> `Fact`s).
+- `graph/` — wiki parsing, embeddings, graph database, querying (`Fact`s -> answers).
+- `shared/fact_schema.md` / `shared/fact_schema.py` — the `Fact` contract
+  both teams build against. Changing it is a joint decision, not a one-team one.
+- `data/facts/` — where extraction writes and graph reads, at runtime (git-ignored).
+- `data/samples/` — small, hand-verified `Fact` fixtures, committed on purpose.
+
+Each team's own `README.md` (`extraction/README.md`, `graph/README.md`) states
+exactly what it owns and where its boundary is — check the relevant one
+before adding code to either folder.
+
 ## Working notes
 
 - Treat `Architecture.md` as the living design doc — if the architecture changes, that file gets updated, not this one. This file is operational ground rules only.

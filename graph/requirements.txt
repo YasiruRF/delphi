@@ -1,0 +1,16 @@
+# Graph team's own dependencies. Owned by this team — change freely,
+# no need to coordinate with extraction/requirements.txt.
+#
+# Placeholders below — swap for whatever the team actually picks.
+
+pytest>=8.0
+
+# Graph database driver (Architecture.md §4.2 — pick one, delete the other)
+neo4j>=5.20
+# kuzu>=0.6
+
+# Embeddings, for alias/entity matching and semantic seed lookup
+sentence-transformers>=3.0
+
+# LLM client, for translating a question into a graph query
+anthropic>=0.40

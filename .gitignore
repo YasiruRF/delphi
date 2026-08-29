@@ -5,6 +5,10 @@ index/
 *.sqlite
 *.sqlite3
 
+# Generated facts (extraction team's pipeline output) — data/samples/ stays committed
+data/facts/*
+!data/facts/.gitkeep
+
 # Caches, logs
 __pycache__/
 *.pyc
