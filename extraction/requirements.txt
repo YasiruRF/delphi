@@ -1,18 +1,29 @@
 # Extraction team's own dependencies. Owned by this team — change freely,
 # no need to coordinate with graph/requirements.txt.
 #
-# Placeholders below — swap for whatever the team actually picks.
+# Revised 2026-08-31 (docs/decisions.md, root PROGRESS.md): the original
+# placeholders assumed local OCR (pytesseract/pdf2image) and a generic chat
+# LLM for the reading assistant. Measured choices, ported with the code:
+#   - OCR is Gemini vision (google-genai) via shared/clients/gemini.py, not
+#     a local OCR engine — free-tier daily quota was the real constraint
+#     (ADR-007), not local compute, and Gemini reads these scans better than
+#     pytesseract does.
+#   - Most of what lives here is deterministic and needs no LLM at all:
+#     python-docx/pdfplumber read text layers directly, and
+#     src/extractor/claims.py finds dated-attribute conflicts with regex
+#     (ADR-012), not a model call. An LLM is only for the not-yet-built
+#     escalation path (Architecture.md §3.3/§4.3) and will reuse
+#     shared/clients/gemini.py rather than adding a second SDK.
 
-pytest>=8.0
+pytest==8.3.3
 
-# OCR (scanned PDFs in ephemera/*.scan.pdf)
-pytesseract>=0.3
-pdf2image>=1.17
+# Non-scanned PDF / DOCX text extraction (text layer already present)
+python-docx==1.1.2
+pdfplumber==0.11.4
 
-# Non-scanned PDF / DOCX text extraction
-pdfplumber>=0.11
-python-docx>=1.1
+# OCR of the 17 scanned PDFs — Gemini vision
+google-genai==1.2.0
 
-# LLM client for the AI reading assistant — pick one, delete the other
-anthropic>=0.40
-# openai>=1.50
+# config/relations.yaml, .env loading
+PyYAML==6.0.2
+python-dotenv==1.0.1

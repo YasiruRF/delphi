@@ -5,6 +5,56 @@ Running log of what's actually been built, updated as work lands — see
 `extraction/PROGRESS.md` and `graph/PROGRESS.md`; this file is for
 whole-project milestones only.
 
+## 2026-08-31
+
+- **Architecture pivot, measured rather than preferential** (see
+  `docs/decisions.md` ADR-017): adopted a sister prototype's deterministic
+  design wholesale, in place of this repo's original graph-database +
+  fuzzy-matching + LLM-query-translation plan. Both plans target the same
+  competition corpus; the sister prototype measured concrete numbers for its
+  choices (7/7 dev-question evidence coverage vs. a vector baseline's 0/7,
+  117 entities / 267 edges built from a plain dict) where this repo's
+  original plan had only a design document. `Architecture.md` rewritten
+  accordingly, with its revision note explaining exactly what changed and
+  why; `AGENT.md` updated to match.
+- **Code ported and re-verified against this repo's own corpus copy**, not
+  assumed to still work because it worked elsewhere: `extraction/src/parsers/`
+  (ingestion, dedup, OCR, integrity), `graph/src/wiki_parser/` (cell
+  templates, entity keys), `graph/src/graph_store/` (the graph itself),
+  `graph/src/query/traverse.py` (bounded search, all alternate routes),
+  `graph/src/trust/authority.py` (cross-tier ranking), `shared/clients/`
+  (Gemini OCR, retry/rotation), `shared/settings.py`, and the `eval/`
+  harness (deterministic scorer, response cache, answer key, corpus probes,
+  the vector baseline). Fresh run against `Ashen_Era_Archive/` reproduces:
+  0 corpus drift, 317 canonical documents / 30,518 evidence units, 117
+  entities / 267 edges, 0 recall defects on the 9 scoreable dev questions.
+  156 tests pass.
+- **`shared/fact_schema.py` enriched** (a joint-decision schema change, per
+  its own header) to carry ternary facts (`qualifier`), `since <year>`
+  qualifiers (`year`/`year_kind`), repeated-field disambiguation (`row`), and
+  denial (`assertion: asserts | denies | secret`) — the flat triple couldn't
+  represent any of the four, all measured load-bearing corpus shapes.
+  `data/samples/wiki_chain_ederon_fellgard.jsonl` was corrected alongside it:
+  the old fixture asserted a denied claim (the Cartel as victor of the Purge
+  of Blackport) as uncontested fact — see `docs/failures.md` F-021.
+- **New: `graph/src/trust/conflicts.py`**, a same-tier relational conflict
+  detector — the branch ADR-013 CORRECTION identified as needed but never
+  built. Generalises past the one measured case (`the_iron_ring_cartel.md`
+  vs. `the_purge_of_blackport.md`) to any relation flagged bidirectional,
+  while correctly telling a page that's silent on a relation apart from one
+  that discusses it and denies a specific instance (`docs/failures.md`
+  F-014's lesson, re-applied). Verified against the live corpus: finds
+  exactly the one measured conflict, does not false-flag The Silent Choir.
+  See `docs/decisions.md` ADR-018.
+- **`shared/entities.py` and `shared/text.py` split out** as small,
+  frozen, cross-team primitives (canonical name-key normalisation; the
+  negation-construction matcher `eval/scoring.py` and `conflicts.py` both
+  need) — moved rather than duplicated, so a fix to either can't silently
+  fail to reach the other copy.
+- Still not started: the question router beyond `traverse.py`, the answer
+  writer, the AI-reading-assistant escalation path, and the UI — see
+  `docs/TODO.md`.
+
 ## 2026-08-30
 
 - Project scaffolded: `extraction/`, `graph/`, `shared/`, `data/` created so

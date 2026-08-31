@@ -1,16 +1,25 @@
 # Graph team's own dependencies. Owned by this team — change freely,
 # no need to coordinate with extraction/requirements.txt.
 #
-# Placeholders below — swap for whatever the team actually picks.
+# Revised 2026-08-31 (docs/decisions.md ADR-016, docs/failures.md): the
+# original placeholders were a graph-database driver and sentence-transformers
+# for fuzzy entity matching. Both were measured out:
+#   - Neo4j/Kuzu: the corpus builds to 117 entities and 267 edges — a dict of
+#     lists, not a database. A graph database here is a dependency nobody on
+#     the team could defend to a judge for zero measurable benefit at this
+#     size (see root Architecture.md "Deliberately not used").
+#   - sentence-transformers (fuzzy/embedding entity matching): measured to
+#     merge exactly the entities it must not, at any threshold loose enough
+#     to be useful — `caedmon_fellgard`/`ederon_fellgard` sit at 0.839
+#     similarity and `ederon_fellgard` is the subject of a dev question
+#     (F-010, ADR-011). Entity resolution here is exact-match only.
+#   - No LLM client either: there is no question -> query-language translation
+#     step to write prompts for (query/traverse.py is plain Python). An LLM
+#     is only a counted fallback for question shapes the deterministic router
+#     cannot classify (Architecture.md §4.2, ADR-002) — added when that
+#     escalation path is built, reusing shared/clients/gemini.py.
 
-pytest>=8.0
+pytest==8.3.3
 
-# Graph database driver (Architecture.md §4.2 — pick one, delete the other)
-neo4j>=5.20
-# kuzu>=0.6
-
-# Embeddings, for alias/entity matching and semantic seed lookup
-sentence-transformers>=3.0
-
-# LLM client, for translating a question into a graph query
-anthropic>=0.40
+# config/authority.yaml, config/relations.yaml
+PyYAML==6.0.2

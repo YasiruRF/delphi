@@ -1,0 +1,57 @@
+# Task checklist
+
+Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
+
+## Must do
+
+- [ ] Human-verify `eval/answer_key.json` (`verified_by` is still `null` on
+      most entries) — two independent reviewers per entry, per
+      `eval/verification/answer_key_review.md`. All scores are provisional
+      until this is done. `eval/completeness.py` already gives an independent
+      *recall* check (0 defects, corpus-wide) — human review is for
+      *precision* and for the semantic disputes it can't automate.
+- [ ] Build `graph/src/query/` beyond `traverse.py` — the question router
+      (match a question to a known shape; escalate only the unmatched
+      remainder to a model, counted) and the type-word tie-break
+      (`Architecture.md` §4.4). `1b_007`-shaped questions need the tie-break;
+      any question whose starting entity is misspelled needs the
+      disambiguation escalation in `graph/src/entity_resolution/`.
+- [ ] Build `graph/src/answer/` — turns an already-verified,
+      already-conflict-checked fact chain into a cited sentence. Must surface
+      a `graph/src/trust/conflicts.py` finding rather than silently pick a
+      side (`Architecture.md` §4.5).
+- [ ] Build the AI-reading-assistant escalation path
+      (`extraction/src/extractor/`, Architecture.md §3.3/§4.3): a genuine gap
+      neither the wiki nor the two deterministic extractors
+      (`claims.py`/`conflicts.py`) cover. Run once, ahead of the demo,
+      cached — never live during an answer.
+- [ ] Build `src/ui/` or equivalent — not started. Must show the evidence
+      path for every hop and any same-tier conflict found along the way, not
+      just the final answer.
+- [ ] Rotate all API keys before exporting chat logs — logs are a mandatory
+      deliverable judges read.
+- [ ] Export AI chat logs to `ai_usage/` as work happens, not at the end.
+- [ ] Write the report and record the demo video, **against a warm cache**
+      (never a cold one) — a live model call risks a stall or a quota wall
+      (~20 requests/day/model) in front of judges.
+
+## Ongoing / process (graded — check the competition rubric for the weight)
+
+- [ ] Atomic commits, messages state *why* + the measurement behind it.
+- [ ] Log new decisions in `docs/decisions.md` (ADR format) — see ADR-013 /
+      ADR-013 CORRECTION for what "keep the original, add the correction
+      beside it" looks like when a measurement overturns an earlier one.
+- [ ] Log rejected approaches in `docs/failures.md`, especially anything that
+      fails *silently* (a confident, well-formatted, wrong result with no
+      error) — those are the ones a demo won't catch on its own.
+- [ ] Run `python -m extraction.src.parsers.integrity` before trusting any
+      measurement you didn't expect.
+
+## Assign
+
+- [ ] Owner for the question router + answer writer (`graph/src/query/`,
+      `graph/src/answer/`)
+- [ ] Owner for the AI-reading-assistant escalation path
+      (`extraction/src/extractor/`)
+- [ ] Owner for the UI
+- [ ] Two verifiers for the answer key
