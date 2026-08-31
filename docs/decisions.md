@@ -1773,3 +1773,91 @@ produced its honest message, both through the actual running service.
 
 *Status: accepted, validated by `shared/test_openrouter_client.py` and by a
 real live request through the rebuilt Docker container.*
+
+---
+
+## ADR-023 — A profile fallback for "Who is X?", and two more live-found bugs on the way to it
+
+**Problem**
+
+Asking the running system unscripted questions (not from `sample_questions.json`,
+per AGENT.md's own "use the sample questions only to sanity-check, never as
+the target to fit" rule) surfaced three real issues in one sitting on
+2026-08-31, none caught by the unit tests written alongside the router:
+
+1. `question_tokens` (`graph/src/entity_resolution/disambiguate.py`) dropped
+   every "the" token, reasoning that `canonical_key` strips a *leading*
+   "the_" so the question should drop it too. Wrong: several corpus names
+   carry "the" as a title, not an article - "Cerys Sablewood **the** Ashen"
+   - and dropping it broke matching that name at all.
+2. Fixing (1) exposed a second, related bug: the SS4.4 tie-break's
+   word-overlap score used the same unfiltered tokens, so "the" - now
+   correctly preserved - let a candidate whose *own* epithet happens to
+   contain it ("Corvus Hollowmere **the** Pale") win by coincidence against
+   grammatically-identical rivals, collapsing the real 1b_006 fourteen-way
+   `any_of` down to two.
+3. "Who is Ederon Fellgard?" - a question naming a known entity but no
+   relation at all - had nowhere to go: no relation is cued, escalation has
+   nothing sensible to guess (there is no specific relation being asked
+   about), and the router reported `unresolved_relation`. The project owner
+   asked directly: this makes the system feel static, not dynamic, and
+   wanted any reasonable question about a known entity answerable.
+
+**Decision, (1) and (2)**
+
+`question_tokens` no longer drops anything - not needed even for a
+*leading* article, since `find_entity_mentions` already searches for a
+node's key-token sequence starting at *any* position in the question, so
+"the Iron-Ring Cartel" matches key tokens `["iron","ring","cartel"]`
+starting one word in regardless. The SS4.4 tie-break, which has a different
+job (scoring *content* overlap, where "the" is noise, not signal), now
+filters both sides through the same `_CUE_STOPWORDS` list relation-cue
+matching already uses - one consistent stopword list, applied only where
+stopwords are actually the correct call, not baked into the shared
+tokenizer everything else also depends on.
+
+**Decision, (3): a profile fallback**
+
+When an entity resolves and no relation is named or inferable,
+`graph/src/query/router.py`'s new `_profile_result` gathers *every* edge
+touching that entity, both directions (`Graph.neighbours`), applies the
+same same-tier exclusion a chained question gets
+(`find_relational_conflicts`, not a second mechanism), and returns each
+edge as its own one-hop `Path` under a new `RouterResult.status ==
+"profile"`. This replaces what would otherwise always be
+`unresolved_relation` for this one shape; a question that clearly *is*
+asking about a specific relation the router still cannot identify keeps
+reporting that honestly - profile only fires when literally nothing was
+cued.
+
+The answer writer's job changes subtly for this shape, and the prompt says
+so explicitly (`_PROFILE_INSTRUCTIONS`, `graph/src/answer/writer.py`): read
+the verified fact list, pick out whichever facts actually answer the
+question (not every fact needs mentioning), and do not invent a connection
+between two facts that is not itself one of the facts listed. This is a
+deliberately narrower relaxation of Architecture.md SS4.5's "the model
+never reasons the chain" rule, not an abandonment of it - the model still
+never receives an unresolved question and raw corpus text; it receives a
+graph-verified, cited, closed list of facts about one entity and is asked
+only to select and phrase among them, exactly the same trust boundary as
+picking one candidate the router already found, just applied to a set
+instead of a single chain.
+
+**Validation**
+
+`graph/tests/test_disambiguate.py` (new file): pins the mid-name "the"
+regression directly. `graph/tests/test_router.py`: a synthetic
+`epithet_graph` fixture proves the tie-break fix (two candidates, one with
+a "the"-bearing title, must stay a genuine `any_of`); real-corpus checks
+confirm "Who is Ederon Fellgard?" returns a `profile` with his `member_of`
+and `serves_at` facts, and that `1b_006`'s fourteen-way `any_of` is back to
+fourteen. `graph/tests/test_answer_writer.py`: the profile prompt tells the
+model it may select among facts and forbids inventing connections; the
+template fallback lists every fact plainly when no model is available.
+Live, through the rebuilt Docker container: "Who is Ederon Fellgard?" now
+returns "Ederon Fellgard is a member of The Iron-Ring Cartel... He serves at
+Greyfell Citadel...", both facts cited, phrased by a real OpenRouter model.
+
+*Status: accepted, validated by `graph/tests/test_disambiguate.py`,
+`graph/tests/test_router.py`, `graph/tests/test_answer_writer.py`, and a
+real live request through the rebuilt Docker container.*

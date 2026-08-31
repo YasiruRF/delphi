@@ -152,3 +152,44 @@ def test_any_of_status_is_labelled_in_the_template_fallback(small_graph):
     answer = write_answer(result, "Which war?", small_graph, pool=_RaisingPool())
     assert answer.phrasing == "template"
     assert answer.text.startswith("Multiple valid answers found.")
+
+
+@pytest.fixture()
+def profile_result() -> RouterResult:
+    """"Who is Alice?" - two unrelated one-hop facts, not a chain."""
+    edge_mo = _edge("alice", "member_of", "red_brigade", document="alice.md", field="Member of")
+    edge_serves = _edge(
+        "alice", "serves_at", "greyfell_citadel", document="alice.md", field="Service"
+    )
+    return RouterResult(
+        "profile",
+        None,
+        (Path("alice", (edge_mo,)), Path("alice", (edge_serves,))),
+        (),
+        (),
+    )
+
+
+def test_profile_template_fallback_lists_every_fact(small_graph, profile_result):
+    answer = write_answer(profile_result, "Who is Alice?", small_graph, pool=_RaisingPool())
+
+    assert answer.phrasing == "template"
+    assert "member_of" in answer.text
+    assert "serves_at" in answer.text
+    assert "alice.md" in answer.text
+    assert len(answer.hops) == 2
+
+
+def test_profile_prompt_tells_the_model_it_may_select_among_facts(small_graph, profile_result):
+    """Architecture.md SS4.5: the model must never be asked to reason a
+    chain, but a profile has no chain - it is explicitly told it may choose
+    which of several independent facts answers the question, and forbidden
+    from inventing a connection between them that is not itself a fact."""
+    pool = _FakePool("Alice is a member of Red Brigade and serves at Greyfell Citadel.")
+    answer = write_answer(profile_result, "Who is Alice?", small_graph, pool=pool)
+
+    assert answer.phrasing == "model"
+    prompt = pool.prompts[0]
+    assert "pick out whichever" in prompt or "profile" in prompt.lower()
+    assert "member_of" in prompt
+    assert "serves_at" in prompt

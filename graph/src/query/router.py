@@ -169,8 +169,17 @@ class RouterResult:
                                candidate was excluded as a same-tier denial).
         unresolved_entity    - no known entity could be matched, even after
                                escalation.
-        unresolved_relation  - an entity resolved, but no relation could be
-                               matched, even after escalation.
+        profile              - an entity resolved but no relation was named
+                               or inferable ("Who is X?") - every fact
+                               touching that entity, both directions, for
+                               the answer writer to select from and phrase.
+                               See `_profile_result` and ADR-023. Replaces
+                               what would otherwise be `unresolved_relation`
+                               for this one shape - a relation genuinely
+                               unmatched after an entity IS asking about a
+                               specific chain still reports that honestly;
+                               this only fires when no relation was cued at
+                               all.
     """
 
     status: str
@@ -242,6 +251,55 @@ def _select_candidates(cued_paths: list[Path]) -> list[Path]:
     return [p for p in at_max if len(p.edges) == min_hops]
 
 
+def _profile_result(
+    graph: Graph,
+    start: EntityMention,
+    corpus_root: pathlib.Path | None,
+    escalated: bool,
+    escalation_model: str | None,
+) -> RouterResult:
+    """Every fact the graph has about one entity, both directions.
+
+    The fallback for a question that names exactly one known entity but no
+    relation ("Who is Ederon Fellgard?", "Tell me about the Iron-Ring
+    Cartel") - there is no relation word to cue, and escalating further has
+    nothing left to ask. Each edge touching the entity becomes its own
+    one-hop `Path`, same-tier denials are excluded exactly as they are for
+    a chained question (reusing `find_relational_conflicts`, not a second
+    mechanism), and the whole verified set is handed to the answer writer -
+    still never a guess: every fact returned here is a real edge the graph
+    already built from the corpus, only *which one(s) to mention* is left
+    to the phrasing step. See `docs/decisions.md` ADR-023.
+    """
+    edges = graph.neighbours(start.key)
+    if not edges:
+        return RouterResult(
+            "not_found", start, (), (), (), escalated, escalation_model
+        )
+
+    all_conflicts = find_relational_conflicts(graph, corpus_root)
+    conflicts = tuple(
+        c for c in all_conflicts if c.entity == start.key or c.excluded_target == start.key
+    )
+    excluded_pairs = {
+        (c.entity, c.excluded_target) for c in conflicts if c.status in ("excluded", "denies")
+    }
+    paths = tuple(
+        Path(start.key, (edge,))
+        for edge in edges
+        if (edge.source, edge.target) not in excluded_pairs
+    )
+    if not paths:
+        # Every edge this entity has was excluded as a same-tier denial -
+        # rare (would need every one of an entity's facts disputed), but a
+        # profile with nothing left to show is a not_found, not an empty
+        # "here is everything we know" that has nothing in it.
+        return RouterResult(
+            "not_found", start, (), conflicts, (), escalated, escalation_model
+        )
+    return RouterResult("profile", start, paths, conflicts, (), escalated, escalation_model)
+
+
 def route_question(
     graph: Graph,
     question: str,
@@ -298,9 +356,16 @@ def route_question(
         escalated = True
         escalation_model = model or escalation_model
         if not cued:
-            return RouterResult(
-                "unresolved_relation", start, (), (), (), escalated, escalation_model
-            )
+            # No relation named or inferable - "Who is Ederon Fellgard?" has
+            # no relation word in it at all, and there is nothing wrong to
+            # escalate further about. Rather than an honest-but-unhelpful
+            # abstain, fall back to a PROFILE: every fact the graph has
+            # about this entity, both directions, so the answer writer's
+            # model can read the verified list and answer whatever was
+            # actually asked - still never inventing a fact, just choosing
+            # and phrasing among ones already checked. See
+            # docs/decisions.md ADR-023.
+            return _profile_result(graph, start, corpus_root, escalated, escalation_model)
 
     all_paths = find_paths(graph, start.key, max_hops=MAX_HOPS)
     cued_paths = [
@@ -339,11 +404,25 @@ def route_question(
             "answered", start, tuple(winning), conflicts, tuple(cued), escalated, escalation_model
         )
 
-    q_tokens = set(question_tokens(question))
+    # MEASURED BUG: question_tokens() (unlike this stopword filter) keeps
+    # "the" verbatim, on purpose - several corpus names carry it as a title,
+    # not an article ("Cerys Sablewood the Ashen"), and dropping it broke
+    # resolving those names (see disambiguate.question_tokens's docstring).
+    # But that same "the" is also just grammatical scaffolding in most
+    # questions ("the faction that..."), and several *different* people in
+    # this corpus happen to carry a "the X" epithet of their own ("Corvus
+    # Hollowmere the Pale", "Maelis Harrowick the Pale"). Scoring tie-break
+    # overlap on raw tokens let "the" alone tip the 1b_006 tie-break toward
+    # those two, collapsing a genuine 14-way any_of to 2 - a coincidental
+    # grammatical match, not a real answer to what the question asked.
+    # Stopwords are filtered here, at the tie-break only, using the same
+    # list relation-cue matching already excludes them with.
+    q_tokens = {t for t in question_tokens(question) if t not in _CUE_STOPWORDS}
     scored = []
     for end_key, ps in ends.items():
         name = graph.nodes[end_key].name if end_key in graph.nodes else end_key
-        overlap = len(set(question_tokens(name)) & q_tokens)
+        name_tokens = {t for t in question_tokens(name) if t not in _CUE_STOPWORDS}
+        overlap = len(name_tokens & q_tokens)
         scored.append((overlap, ps))
 
     max_overlap = max(score for score, _ in scored)

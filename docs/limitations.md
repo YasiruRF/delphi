@@ -95,6 +95,16 @@ oversight - and it means the router will get some paraphrased dev/hidden
 questions honestly wrong (returns a shorter, correct-as-far-as-it-goes chain)
 rather than fabricating the missing hop.
 
+**Update, 2026-08-31 (ADR-023):** this only applies when *some* relation is
+cued but not the one that would complete the chain. When *no* relation is
+cued at all - the question named an entity and nothing else, "Who is X?" -
+the router now falls back to a `profile`: every fact the graph has about
+that entity, handed to the answer writer's model to select from and phrase.
+This does not fully close the gap above (a question that names one relation
+imprecisely still stops at that one relation, it does not fall through to a
+full profile), but it does mean a zero-cue question is no longer an
+unhelpful abstain.
+
 ### The answer writer's model phrasing needs an `OPENROUTER_API_KEY`
 
 Without one (this dev environment has none - see `.env.example`),

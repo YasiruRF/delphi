@@ -210,6 +210,63 @@ def test_route_question_two_entity_shape(toy_graph):
 
 
 # --------------------------------------------------------------------------
+# Profile fallback: "Who is X?" - no relation named, not a routing failure
+# --------------------------------------------------------------------------
+
+
+def test_route_question_profile_for_a_question_naming_no_relation(toy_graph):
+    """"Who is Alice?" names a known entity but no relation - must return
+    every fact the graph has about her, not an unhelpful abstain."""
+    result = route_question(toy_graph, "Who is Alice?")
+    assert result.status == "profile"
+    assert result.start.key == "alice"
+    assert len(result.paths) == 1
+    assert result.paths[0].edges[0].relation == "member_of"
+    assert result.paths[0].end == "red_brigade"
+
+
+def test_profile_excludes_a_same_tier_denied_fact(toy_graph):
+    """A profile must apply the same same-tier exclusion a chained question
+    does - reusing find_relational_conflicts, not a second mechanism."""
+    result = route_question(toy_graph, "Tell me about Red Brigade.")
+    assert result.status == "profile"
+    assert all(p.end != "fire_war" for p in result.paths)
+    assert any(c.excluded_target == "fire_war" for c in result.conflicts)
+
+
+@pytest.fixture()
+def epithet_graph() -> Graph:
+    """Two people, both plausible "who won the war" answers, one of whom
+    happens to carry an epithet containing "the" - regression fixture for
+    the tie-break bug where a coincidental "the" match (question grammar vs.
+    a candidate's own title) collapsed a genuine tie to a single winner."""
+    graph = Graph()
+    for key, name, page in [
+        ("plain_person", "Plain Person", "plain_person.md"),
+        ("titled_person", "Titled Person the Bold", "titled_person.md"),
+        ("some_faction", "Some Faction", "some_faction.md"),
+        ("some_war", "Some War", "some_war.md"),
+    ]:
+        graph.add_node(Node(key=key, name=name, page=page))
+    graph.add_edge(_edge("plain_person", "member_of", "some_faction", document="plain_person.md", field="Member of"))
+    graph.add_edge(_edge("titled_person", "member_of", "some_faction", document="titled_person.md", field="Member of"))
+    graph.add_edge(_edge("some_faction", "victor_of", "some_war", document="some_faction.md", field="Victor of"))
+    return graph
+
+
+def test_tie_break_ignores_the_shared_with_a_candidates_own_title(epithet_graph):
+    """A question containing grammatical "the" ("the faction that...") must
+    not tip the tie-break toward a candidate whose own epithet happens to
+    contain "the" too - both members are an equally valid any_of answer."""
+    result = route_question(
+        epithet_graph,
+        "Which individual was a member of the faction that won Some War?",
+    )
+    assert result.status == "any_of"
+    assert {p.end for p in result.paths} == {"plain_person", "titled_person"}
+
+
+# --------------------------------------------------------------------------
 # route_question, real corpus (sanity check only, per AGENT.md)
 # --------------------------------------------------------------------------
 
@@ -260,6 +317,32 @@ def test_1b_006_shaped_question_is_a_genuine_any_of(real_graph):
     )
     assert result.status == "any_of"
     assert len({p.end for p in result.paths}) == 14
+
+
+def test_who_is_question_returns_a_profile_not_an_abstain(real_graph):
+    """No relation word appears in "Who is X?" - this must not fall through
+    to unresolved_relation."""
+    result = route_question(
+        real_graph,
+        "Who is Ederon Fellgard?",
+        corpus_root=get_settings().require_corpus(),
+    )
+    assert result.status == "profile"
+    relations = {p.edges[0].relation for p in result.paths}
+    assert "member_of" in relations
+    assert all(len(p.edges) == 1 for p in result.paths)
+
+
+def test_a_name_with_a_mid_name_the_resolves_and_answers(real_graph):
+    """Regression, live-found: "Cerys Sablewood the Ashen" was not matching
+    at all before the question_tokens fix."""
+    result = route_question(
+        real_graph,
+        "Where is the relic that Cerys Sablewood the Ashen wields kept?",
+        corpus_root=get_settings().require_corpus(),
+    )
+    assert result.status in ("answered", "profile")
+    assert result.start.key == "cerys_sablewood_the_ashen"
 
 
 def test_unresolved_entity_for_a_question_naming_nobody(real_graph):

@@ -97,11 +97,33 @@ def _template_sentence(path: Path, names: dict[str, str]) -> str:
     return f"{hops[-1]['to']} - chain: {chain}. Sources: {docs}."
 
 
+def _profile_template(paths: tuple[Path, ...], names: dict[str, str]) -> str:
+    """Flat fact listing for the template fallback - a profile has no
+    single "answer" node the way a resolved chain does, so `_template_sentence`'s
+    "chain -> answer" framing does not apply; each edge is its own fact."""
+    subject = names.get(paths[0].start, paths[0].start) if paths else ""
+    facts = []
+    for path in paths:
+        for hop in _path_hops(path, names):
+            facts.append(f"{hop['relation']}: {hop['to']} ({hop['document']})")
+    return f"{subject} - known facts: " + "; ".join(dict.fromkeys(facts)) + "."
+
+
 _PHRASING_INSTRUCTIONS = (
     "You are phrasing an already-verified answer. Do not add any fact not "
     "given below, do not resolve anything not already resolved here, and "
     "cite the source document for every hop. Write one or two plain "
     "sentences, citing sources inline."
+)
+
+_PROFILE_INSTRUCTIONS = (
+    "You are answering a question about one entity using a verified profile "
+    "of everything the graph knows about it - not a single pre-resolved chain. "
+    "Read the facts below, pick out whichever ones actually answer the "
+    "question (you do not need to mention every fact if only some are "
+    "relevant), and write one or two plain sentences citing sources inline. "
+    "Do not add any fact not given below, and do not invent a connection "
+    "between two facts that is not itself one of the facts listed."
 )
 
 
@@ -110,8 +132,12 @@ def _prompt(
     paths: tuple[Path, ...],
     names: dict[str, str],
     conflicts: tuple[RelationalConflict, ...],
+    *,
+    profile: bool = False,
 ) -> str:
-    lines = [_PHRASING_INSTRUCTIONS, "", f"Question: {question}", "", "Verified chain(s):"]
+    instructions = _PROFILE_INSTRUCTIONS if profile else _PHRASING_INSTRUCTIONS
+    label = "Known facts:" if profile else "Verified chain(s):"
+    lines = [instructions, "", f"Question: {question}", "", label]
     for path in paths:
         for hop in _path_hops(path, names):
             lines.append(
@@ -151,20 +177,24 @@ def write_answer(
 
     hops = tuple(hop for path in result.paths for hop in _path_hops(path, names))
     conflicts = tuple(_conflict_dict(c, names) for c in result.conflicts)
+    is_profile = result.status == "profile"
 
     try:
         if pool is None:
             from shared.clients.openrouter import OpenRouterPool
 
             pool = OpenRouterPool()
-        prompt = _prompt(question, result.paths, names, result.conflicts)
+        prompt = _prompt(question, result.paths, names, result.conflicts, profile=is_profile)
         text, model = pool.generate([prompt], description="answer phrasing")
         phrasing = "model"
     except RuntimeError:
-        sentences = [_template_sentence(p, names) for p in result.paths]
-        text = " | ".join(dict.fromkeys(sentences))
-        if result.status == "any_of":
-            text = "Multiple valid answers found. " + text
+        if is_profile:
+            text = _profile_template(result.paths, names)
+        else:
+            sentences = [_template_sentence(p, names) for p in result.paths]
+            text = " | ".join(dict.fromkeys(sentences))
+            if result.status == "any_of":
+                text = "Multiple valid answers found. " + text
         phrasing = "template"
         model = None
 

@@ -35,6 +35,7 @@ EXAMPLE_QUESTIONS = [
     "Which accord was ultimately won by the faction of which Ederon Fellgard is a member?",
     "Which war was won by the organization that included Isolde Mournvale as one of its members?",
     "Which individual was a member of the faction that ultimately won the War of Drowned Light?",
+    "Who is Ederon Fellgard?",
 ]
 
 

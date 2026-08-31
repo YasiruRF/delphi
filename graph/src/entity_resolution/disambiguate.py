@@ -24,20 +24,33 @@ from graph.src.graph_store.schema import Graph
 
 _NON_ALNUM = re.compile(r"[^a-z0-9\s]+")
 
-#: Never part of an entity mention; also what shared.entities.canonical_key's
-#: leading-article rule strips from node keys, so dropping it here keeps
-#: question tokens and node-key tokens comparable.
-_DROP_TOKENS = frozenset({"the"})
-
 
 def question_tokens(text: str) -> list[str]:
-    """Lowercase, punctuation-folded tokens, with a leading "the" dropped.
+    """Lowercase, punctuation-folded tokens. No stopword dropped here.
 
-    Shared by entity resolution and relation-cue matching in
-    ``graph/src/query/router.py`` so both read the question the same way.
+    MEASURED BUG THIS FUNCTION USED TO HAVE
+    -----------------------------------------
+    An earlier version dropped every "the" token, reasoning that
+    ``shared.entities.canonical_key`` strips a *leading* "the_" from node
+    keys, so the question should drop it too to keep the two comparable.
+    That reasoning does not hold: ``canonical_key`` only strips a leading
+    article, never one in the middle of a name - and several corpus names
+    carry "the" as a title, not an article ("Cerys Sablewood **the** Ashen",
+    "Ignatz Ashgrove **the** Oathless", "Corvus Hollowmere **the** Pale").
+    Dropping every "the" turned "cerys sablewood the ashen" into "cerys
+    sablewood ashen", which no longer matches the node's own key tokens
+    ``["cerys", "sablewood", "the", "ashen"]`` - a real, live miss, found by
+    asking the running system an unscripted question, not by a unit test.
+
+    Dropping "the" was never actually necessary for a *leading* article
+    either: `find_entity_mentions` searches for a node's key-token sequence
+    as a contiguous run starting at *any* position in the question, so "the
+    Iron-Ring Cartel" already matches key tokens `["iron", "ring", "cartel"]`
+    starting one token in, with no stopword handling required. So the fix is
+    to stop dropping anything, not to special-case which "the" is which.
     """
     folded = _NON_ALNUM.sub(" ", text.lower())
-    return [t for t in folded.split() if t not in _DROP_TOKENS]
+    return folded.split()
 
 
 @dataclass(frozen=True)
