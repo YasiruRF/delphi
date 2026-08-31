@@ -7,6 +7,16 @@ whole-project milestones only.
 
 ## 2026-08-31
 
+- **Docker packaging + one-double-click launcher.** `Dockerfile` /
+  `docker-compose.yml` / `.dockerignore` at the repo root package the whole
+  app (all three requirements files, one image, since `ui/app.py` already
+  imports `extraction`/`graph`/`shared` directly). `Delphi.bat` / `Delphi.sh`
+  / `launcher/launcher.py` build, start, health-poll, and open the browser
+  automatically — no Docker/network parts could be verified in this dev
+  environment (no Docker install here), so that step is flagged, not
+  assumed, in `docs/TODO.md`. A real `Delphi.exe` needs one Windows-side
+  PyInstaller build (`launcher/build_windows_exe.bat`) — cannot be produced
+  from this Linux environment; see `docs/decisions.md` ADR-021.
 - **Delphi answers a question end-to-end for the first time.** The question
   router, answer writer, and a minimal UI were built on top of the ported
   graph/traversal code above (`graph/PROGRESS.md` has the graph-team detail;

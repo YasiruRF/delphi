@@ -1609,3 +1609,73 @@ the verified chain rather than the raw question.
 
 *Status: accepted, validated by `shared/test_openrouter_client.py` and
 `graph/tests/test_answer_writer.py`.*
+
+---
+
+## ADR-021 — Package Delphi as one Docker image, launched by a script, not a repo-committed binary
+
+**Problem**
+
+Once the router/writer/UI existed (ADR-019/ADR-020), the project owner asked
+for Docker packaging and a `.exe` that auto-launches the whole system for the
+competition demo, so a judge (or a teammate) does not have to run three
+`pip install`s and remember a module path.
+
+**Decision**
+
+One `Dockerfile` at the repo root, combining
+`extraction/requirements.txt` + `graph/requirements.txt` +
+`ui/requirements.txt` in a single layer and running `python -m ui.app` —
+one image, because `ui/app.py` already imports all three teams' code
+directly (no inter-service boundary to preserve; see AGENT.md's "one graph,
+not two" for the same reasoning applied elsewhere). `docker-compose.yml`
+wraps it with the port mapping and `.env` wiring. The corpus is baked into
+the image via a plain `COPY .` from the already-committed repo checkout —
+not a new exposure, since it is already committed (`PROGRESS.md`,
+2026-08-29).
+
+The actual "double click and it runs" experience is `Delphi.bat` /
+`Delphi.sh`, which call `launcher/launcher.py`: create `.env` from
+`.env.example` if missing, `docker compose up -d --build`, poll
+`http://localhost:8000` until it answers, open the browser, print how to
+stop it (`docker compose down`). Stdlib only (`subprocess`, `urllib`,
+`webbrowser`) — the one piece of this project that has to run *before*
+Delphi's own `pip install` has happened cannot itself depend on a package
+being installed.
+
+**Why not commit a `Delphi.exe` directly**
+
+PyInstaller does not cross-compile: a genuine Windows PE binary has to be
+built *on Windows*. This project's own development environment is Linux
+with no Docker, no Wine, and no PyInstaller installed (checked, not
+assumed) — there is no way to produce a real `.exe` from it. Committing a
+binary that was never actually built and run here would be exactly the kind
+of unchecked claim `docs/decisions.md`'s own "measure before asserting" rule
+exists to prevent. Instead: `launcher/build_windows_exe.bat` is the
+one-time, one-command step (`pip install pyinstaller && pyinstaller
+--onefile launcher.py`) that a Windows machine runs to produce it, and
+`launcher.py` handles the one correctness issue that step introduces on its
+own — a PyInstaller-frozen script's `__file__` resolves inside a temporary
+extraction directory, not wherever the `.exe` actually sits, so `REPO_ROOT`
+is computed from `sys.executable` instead when frozen (`getattr(sys,
+"frozen", False)`), with a startup check that fails clearly (rather than
+silently doing nothing) if the `.exe` was moved somewhere without
+`docker-compose.yml` next to it.
+
+**What was actually verified here, and what was not**
+
+Verified in this environment: `docker-compose.yml` parses as valid YAML;
+`launcher.py` compiles and its file-system logic
+(`launcher/tests/test_launcher.py`) is unit-tested — env-file bootstrap, the
+repo-root sanity check, and the health-poll success/timeout paths, with
+`urlopen` faked; running the launcher with Docker absent produces the
+intended clean, actionable failure message and exit code 1, not a
+traceback. **Not verified**: an actual `docker build`/`docker compose up`,
+because Docker itself is not installed in this dev environment. This is
+recorded in `docs/TODO.md` rather than silently assumed working — the
+project's own standing rule.
+
+*Status: accepted; the launcher's file-system logic is validated by
+`launcher/tests/test_launcher.py`. The Docker build itself needs
+verification on a Docker-equipped machine before the demo (see
+`docs/TODO.md`).*

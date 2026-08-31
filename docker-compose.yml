@@ -1,0 +1,13 @@
+services:
+  delphi:
+    build: .
+    ports:
+      - "8000:8000"
+    # .env must exist before this runs - `cp .env.example .env` once, or
+    # let launcher/launcher.py create it for you automatically. Without an
+    # OPENROUTER_API_KEY inside it, the app still runs fully; answers just
+    # fall back to the deterministic template phrasing (docs/decisions.md
+    # ADR-020).
+    env_file:
+      - .env
+    restart: unless-stopped

@@ -1,0 +1,27 @@
+# Mirrors .gitignore's reasoning: generated/local-only, never needed inside
+# the image, and pulling it in would just bloat the build context.
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.cache
+
+build
+index
+*.db
+*.sqlite
+*.sqlite3
+
+data/facts/*
+!data/facts/.gitkeep
+
+# Secrets never go into an image layer - passed at runtime via
+# docker-compose.yml's env_file instead.
+.env
+.env.*
+!.env.example
+
+.DS_Store
+eval/results

@@ -32,6 +32,10 @@ graph/               Team 2 — wiki parsing, graph storage, trust/conflicts, tr
                      question router, and the answer writer (Facts -> a cited answer)
 ui/                  the demo surface — one form, one result panel, over graph/'s router
                      and answer writer; see ui/README.md
+Dockerfile, docker-compose.yml, .dockerignore
+                     package the whole app (all three requirements files) into one image
+launcher/            Delphi.bat / Delphi.sh double-click launchers, and the one-time
+                     Windows build step for a standalone Delphi.exe; see launcher/README.md
 eval/                deterministic scoring harness, answer key, corpus-shape probes,
                      the vector-RAG baseline this design is measured against
 data/                where the two teams' work meets
@@ -99,6 +103,17 @@ No `OPENROUTER_API_KEY` required to try it — without one, answers fall back
 to a deterministic templated sentence built from the same verified evidence
 (see `docs/decisions.md` ADR-020, `ui/README.md`).
 
+### Or: one double-click, in Docker
+
+`Delphi.bat` (Windows) / `Delphi.sh` (Linux/Mac) build the image, start the
+container, and open the browser automatically — needs Docker Desktop and
+Python installed, nothing else. A standalone `Delphi.exe` that needs neither
+Python nor a manual `pip install` can be built from `launcher/launcher.py`
+via `launcher/build_windows_exe.bat` (one Windows-side step — PyInstaller
+does not cross-compile, so it cannot be produced from this project's own
+Linux dev environment). See `launcher/README.md` for all of this, and
+`docs/decisions.md` ADR-021 for why it's built this way.
+
 `data/samples/` has a small, hand-verified example (traced by hand against
 the real archive, including the one measured same-tier conflict) of what a
 correct `Fact` file looks like — both teams can build against it before the
@@ -111,7 +126,11 @@ conflict detection, and traversal are ported from a sister prototype and
 re-verified against this repo's own copy of the corpus (see
 `docs/decisions.md` ADR-017/ADR-018). The question router
 (`graph/src/query/router.py`), the answer writer (`graph/src/answer/writer.py`),
-and a minimal UI (`ui/`) are now built on top of that — see ADR-019/ADR-020
-and `docs/TODO.md` for what's still open (merging `extraction/`'s output into
-the graph, the AI-reading-assistant escalation path, and Docker/desktop
-packaging for `ui/`).
+and a minimal UI (`ui/`) are built on top of that (ADR-019/ADR-020), and the
+whole thing is packaged for a one-double-click launch in Docker
+(`Dockerfile`, `docker-compose.yml`, `launcher/`, ADR-021) — **not yet
+verified against a real `docker build`**, since this dev environment has no
+Docker install either; verify on a Docker-equipped machine before the demo.
+See `docs/TODO.md` for what's still open (merging `extraction/`'s output
+into the graph, the AI-reading-assistant escalation path, and building the
+actual `Delphi.exe` on a Windows machine).
