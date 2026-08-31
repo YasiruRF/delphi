@@ -5,6 +5,33 @@ Running log of what's actually been built, updated as work lands — see
 `extraction/PROGRESS.md` and `graph/PROGRESS.md`; this file is for
 whole-project milestones only.
 
+## 2026-08-31 (later)
+
+- **`ui/` rebuilt on Streamlit, replacing Flask** (project owner's call —
+  one Python codebase for the whole demo surface, and native graph display
+  without hand-writing a Jinja/vis-network template). Same requirement as
+  before (`docs/TODO.md`: show every hop and any same-tier conflict, not
+  just the final sentence) — still met, plus two things the Flask version
+  did not have: the whole graph rendered via `pyvis` (`ui/graph_view.py`,
+  wraps vis-network in pure Python — same colors, arrows, hover citations,
+  physics-freeze-once-stable behaviour as the retired template, verified
+  against the real 117-node/267-edge graph), and a live processing
+  terminal on the question page (`ui/log_capture.py`) that shows the
+  actual `graph.src.query.router`/`graph.src.answer.writer` trace as a
+  question is answered — which entity resolved, which relations cued,
+  how many candidate paths survived traversal and same-tier-conflict
+  exclusion, which model phrased the answer or that it fell back to the
+  template — not a narrative reconstructed after the fact, the real
+  `logging` records those modules now emit at INFO level. See
+  `docs/decisions.md` ADR-025 and `ui/README.md`.
+- Verified against the real corpus via `streamlit.testing.v1.AppTest`
+  (13 tests, `ui/tests/`) rather than Flask's `test_client()` — same
+  worked example as before (Ederon Fellgard → The Leaden Accord, with the
+  Purge-of-Blackport conflict surfaced), plus a dedicated check that the
+  terminal is the real router trace and not cosmetic. `ui/templates/`
+  (the retired Jinja templates) removed; `Dockerfile`'s `CMD` and
+  healthcheck updated to `streamlit run` / `/_stcore/health`.
+
 ## 2026-08-31
 
 - **Graph visualiser added: `/graph`.** A force-directed view of the whole

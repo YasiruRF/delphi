@@ -17,10 +17,13 @@ fuzzy matching applies here to the model's output).
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 
 from graph.src.graph_store.schema import Graph
+
+_LOGGER = logging.getLogger(__name__)
 
 _NON_ALNUM = re.compile(r"[^a-z0-9\s]+")
 
@@ -130,6 +133,10 @@ def disambiguate(
             or every model's quota is exhausted - callers that want a
             graceful "could not escalate" outcome should catch this.
     """
+    _LOGGER.info(
+        "No entity matched deterministically - escalating to a model to "
+        "identify the entity this question is about"
+    )
     if pool is None:
         from shared.clients.openrouter import OpenRouterPool
 
@@ -142,9 +149,15 @@ def disambiguate(
 
     for node in graph.nodes.values():
         if node.name == answer:
+            _LOGGER.info("Model %s named a known entity: %s", model, node.name)
             return DisambiguationResult(
                 EntityMention(node.key, node.name, len(node.key.split("_"))),
                 True,
                 model,
             )
+    _LOGGER.info(
+        "Model %s answered %r, which matches no known entity - treating as unresolved",
+        model,
+        answer,
+    )
     return DisambiguationResult(None, True, model)

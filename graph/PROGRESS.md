@@ -2,6 +2,17 @@
 
 See `AGENT.md` § Keep a progress log for the convention.
 
+## 2026-08-31 (later)
+
+- **INFO-level logging added at router.py/writer.py/disambiguate.py's
+  existing decision points** — which entity resolved, which relations were
+  cued or escalated, how many candidate paths survived traversal /
+  same-tier-conflict exclusion / the tie-break, which model answered or
+  that phrasing fell back to the template. Driven by `ui/`'s new live
+  processing terminal (ADR-025), but additive-only: no logic changed, all
+  108 `graph/tests/` pass unchanged with it in place. `shared/clients/
+  openrouter.py` gained two matching lines (per-model attempt, cache hit).
+
 ## 2026-08-31
 
 - **Entity-disambiguation escalation moved off Gemini, onto OpenRouter.**

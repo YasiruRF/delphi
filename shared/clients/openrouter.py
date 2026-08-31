@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
@@ -33,6 +34,8 @@ from pathlib import Path
 
 from shared.clients.retry import DailyQuotaExhausted, RetriesExhausted, with_retry
 from shared.settings import get_settings
+
+_LOGGER = logging.getLogger(__name__)
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -201,12 +204,16 @@ class OpenRouterPool:
             cached = read_cached(prompt)
             if cached is not None:
                 self.usage.cache_hits += 1
+                _LOGGER.info(
+                    "Cache hit for %s (model %s) - no API call needed", description, cached[1]
+                )
                 return cached
 
         last_error: Exception | None = None
         candidates = self.available
         for position, model in enumerate(candidates):
             is_last = position == len(candidates) - 1
+            _LOGGER.info("Trying %s on %s...", model, description)
 
             def call(model: str = model) -> str:
                 return _call_model(model, prompt, self._api_key)

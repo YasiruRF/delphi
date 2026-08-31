@@ -347,6 +347,15 @@ README only and reaches a working query.
 
 *Status: accepted, unvalidated.*
 
+**Note, added 2026-08-31 (ADR-017 port).** This ADR is provenance history
+from the sister prototype (see this file's top-of-file provenance note) -
+it is not a description of what Delphi actually built. Delphi's own
+`ui/` was first built on Flask (ADR-019/ADR-021), a real deviation from
+this decision that was never itself recorded as a correction at the time.
+It was rebuilt on Streamlit on 2026-08-31, after this Flask period, per a
+fresh project-owner decision - see ADR-025, which records that switch and
+why on its own terms rather than treating this ADR as having predicted it.
+
 ---
 
 ## ADR-007 — Rotate across free-tier models instead of retrying one
@@ -1910,3 +1919,134 @@ no network). Manual check: `graph/src/entity_resolution/disambiguate.py`
 no longer imports `shared.clients.gemini` anywhere.
 
 *Status: accepted.*
+
+---
+
+## ADR-025 — `ui/` moves from Flask to Streamlit, and gets a live processing terminal
+
+**Problem**
+
+`ui/` was built on Flask (ADR-019/ADR-021) - a deviation from ADR-006's
+original "Streamlit for the demonstration UI" decision that was never
+itself recorded at the time (see the note appended to ADR-006). The
+project owner asked to move it to Streamlit for real this time: one Python
+codebase for the whole demo surface, and easier native support for
+displaying the graph than hand-writing a Jinja/vis-network template. Two
+further requirements came with the request: every node, edge, and arrow
+of the graph must render (not a sampled subset), and the question page
+needs a terminal showing the answer actually being processed, live.
+
+**Decision**
+
+1. **Framework.** `ui/app.py` is now a Streamlit script
+   (`streamlit run ui/app.py`), not a Flask app. `ui/pages/1_Graph.py` is
+   a second page, auto-discovered by Streamlit's own multipage convention
+   (a `pages/` directory next to the entrypoint) rather than a second
+   Flask route. `ui/templates/` (the two retired Jinja templates) is
+   deleted - dead code confuses a reader more than it helps one.
+2. **Graph rendering.** `ui/graph_view.py` builds the whole graph's HTML
+   via `pyvis` (wraps vis-network in pure Python) instead of a hand-rolled
+   Jinja/vis-network template fed by a `/graph/data` JSON endpoint. Same
+   visual behaviour as before on purpose, not a redesign: same colors per
+   `Node.entity_type`, same directed arrows, same hover citations, same
+   "freeze physics once the layout stabilizes" trick
+   (`network.once('stabilizationIterationsDone', ...)`, string-injected
+   into pyvis's generated JS, since pyvis has no first-class option for
+   it), same client-side search-and-focus box. Every node in `graph.nodes`
+   and every edge in `graph.edges` is added - no sampling, no "top N by
+   degree" trimming, matching the requirement stated above. Rendered via
+   `st.iframe` on an HTML string (`cdn_resources="remote"` at `Network`
+   construction time, so pyvis references vis-network from a CDN rather
+   than local files a raw HTML string embed cannot resolve) -
+   `st.components.v1.html` was tried first and works, but is flagged for
+   removal past 2026-06-01 in this Streamlit version, so `st.iframe` (its
+   stated replacement) is used from the start rather than shipping
+   something already deprecated.
+3. **Live processing terminal.** `ui/log_capture.py` attaches a
+   `logging.Handler` to the `graph`, `shared`, and `ui` logger namespaces
+   for the duration of one question, repainting a `st.empty()` placeholder
+   after every record. `graph/src/query/router.py`,
+   `graph/src/answer/writer.py`, `graph/src/entity_resolution/
+   disambiguate.py`, and `shared/clients/openrouter.py` gained INFO-level
+   logging at their existing decision points (which entity resolved, which
+   relations were cued or escalated, how many candidate paths survived
+   traversal / same-tier-conflict exclusion / the tie-break, which model
+   was tried or served a cache hit, whether phrasing fell back to the
+   template) - additive instrumentation only, no behaviour changed by it
+   (`graph/tests/`, 108 tests, pass unchanged with it in place).
+
+**Why the terminal reads real logging rather than reconstructing a
+narrative in `ui/`**
+
+`ui/README.md`'s own stated boundary is that this folder renders
+`graph/`'s output and never decides anything. A narrative assembled in
+`ui/` from a `RouterResult`/`AnswerResult` after the fact would be
+guessing at what happened from the shape of the result; genuine logging
+calls placed at the actual decision points in the modules that make those
+decisions is a strictly more honest source, and it is the same kind of
+observability any production system would want regardless of whether a UI
+ever reads it. It also means the terminal updates *while* a slow model
+call is in flight (an OpenRouter request occasionally takes real seconds),
+not only once the whole question has finished - `st.empty()` placeholder
+updates are flushed to the browser as they happen, not batched until the
+script run ends.
+
+**Verification**
+
+Real, not just reasoned about, per this project's own standing rule:
+
+- All 209 tests across `extraction/`, `graph/`, `shared/`, `ui/`, and
+  `eval/` pass, including 13 new/rewritten `ui/tests/` (`AppTest` against
+  the real corpus-built graph, no Flask `test_client()` left).
+- `ui/tests/test_app.py::test_the_processing_terminal_shows_the_real_router_trace`
+  asserts the terminal contains `graph.src.query.router`'s own module
+  name, not just the final answer text - the requirement that it be the
+  real trace, checked directly.
+- Live, via `AppTest`, against the real corpus and a real cached
+  OpenRouter response: "Which accord was ultimately won by the faction of
+  which Ederon Fellgard is a member?" reproduces `Architecture.md` SS5's
+  worked example exactly (start entity resolved, `member_of`/`victor_of`
+  cued, 183 total paths found, narrowed to 5 candidates, the
+  Purge-of-Blackport same-tier denial found and excluded, tie broken on
+  "accord", answer "The Leaden Accord", phrased by
+  `nvidia/nemotron-3-super-120b-a12b:free`) - visible directly in the
+  captured terminal output, not inferred from the final answer alone.
+- `ui/tests/test_graph_view.py` builds the graph HTML from the real
+  117-entity/267-edge graph and asserts every node id and every edge
+  endpoint appears (no dangling edges), arrows and the physics-freeze
+  snippet are present, and a real non-`asserts` edge (the corpus's
+  "Secretly sells intelligence to [[X]]" cells - the only case that
+  reaches `graph.edges` with a non-"asserts" value; a same-tier *denial*
+  like the measured Cartel/Purge one is a structural finding
+  `graph/src/trust/conflicts.py` layers on top of otherwise-asserted
+  edges, not an edge attribute) renders dashed.
+- The standalone graph HTML was also loaded in a real headless Chromium
+  and dumped its DOM: a `<canvas>` element with real, non-zero pixel
+  dimensions, no JavaScript errors. A full round-trip through the actual
+  `streamlit run` dev server (root page, `/_stcore/health`, and the
+  `/Graph` page all returned HTTP 200) was also checked directly.
+
+**What was not done**
+
+A full browser screenshot of the running Streamlit app itself (as opposed
+to the standalone graph HTML) was attempted and abandoned - Chromium's
+`--virtual-time-budget`, needed to force a wait past the page's initial
+load event, interferes with Streamlit's WebSocket-driven rendering and
+produced a blank capture despite the underlying app working correctly
+(confirmed by every check above). The project owner asked to skip further
+effort here and confirm visually themselves rather than have this session
+keep fighting headless-browser timing for a check `AppTest` and the HTTP
+round-trip already covered at the level that matters (the actual
+question-answering logic and the actual served HTTP responses).
+
+**Trade-offs**
+
+Two new dependencies (`streamlit`, `pyvis`) where AGENT.md's "reach for
+the simplest thing" rule would otherwise ask for justification - accepted
+here because the switch was an explicit project-owner decision, not a
+default reached for casually, and because it restores ADR-006's original,
+already-considered rationale (native graph rendering, one Python
+codebase) rather than introducing a new one.
+
+*Status: accepted, validated by `ui/tests/` (209 tests project-wide) and a
+live run against the real corpus and a real cached OpenRouter response.*

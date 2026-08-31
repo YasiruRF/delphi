@@ -21,12 +21,15 @@ provenance discipline the rest of the system applies to every fact.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from graph.src.graph_store.schema import Edge, Graph
 from graph.src.query.router import RouterResult
 from graph.src.query.traverse import Path
 from graph.src.trust.conflicts import RelationalConflict
+
+_LOGGER = logging.getLogger(__name__)
 
 _STATUS_MESSAGE = {
     "not_found": (
@@ -171,6 +174,10 @@ def write_answer(
     names = {key: node.name for key, node in graph.nodes.items()}
 
     if result.status in _STATUS_MESSAGE:
+        _LOGGER.info(
+            "Router status %r has no chain to phrase - nothing to send to a model",
+            result.status,
+        )
         text = _STATUS_MESSAGE[result.status].format(max_hops=3)
         conflicts = tuple(_conflict_dict(c, names) for c in result.conflicts)
         return AnswerResult(result.status, text, "none", None, (), conflicts)
@@ -185,9 +192,20 @@ def write_answer(
 
             pool = OpenRouterPool()
         prompt = _prompt(question, result.paths, names, result.conflicts, profile=is_profile)
+        _LOGGER.info(
+            "Verified chain assembled (%d hop(s), %d conflict(s)) - phrasing via OpenRouter",
+            len(hops),
+            len(conflicts),
+        )
         text, model = pool.generate([prompt], description="answer phrasing")
+        _LOGGER.info("Answer phrased by model %s", model)
         phrasing = "model"
-    except RuntimeError:
+    except RuntimeError as error:
+        _LOGGER.info(
+            "OpenRouter unavailable (%s) - falling back to the deterministic "
+            "template built from the same verified chain",
+            error,
+        )
         if is_profile:
             text = _profile_template(result.paths, names)
         else:

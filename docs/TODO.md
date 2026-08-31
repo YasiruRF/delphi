@@ -31,7 +31,9 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
 - [x] Build `src/ui/` or equivalent — not started. Must show the evidence
       path for every hop and any same-tier conflict found along the way, not
       just the final answer. Done 2026-08-31: `ui/` (Flask, one form + one
-      result panel), see `ui/README.md`.
+      result panel), see `ui/README.md`. Rebuilt on Streamlit the same day
+      (ADR-025) — same requirement, still met; see `ui/README.md` for the
+      current shape.
 - [ ] Rotate all API keys before exporting chat logs — logs are a mandatory
       deliverable judges read.
 - [ ] Export AI chat logs to `ai_usage/` as work happens, not at the end.

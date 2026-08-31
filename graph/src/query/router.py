@@ -33,6 +33,7 @@ so a report can count what fraction of questions needed one.
 
 from __future__ import annotations
 
+import logging
 import pathlib
 import re
 from collections import defaultdict
@@ -48,6 +49,8 @@ from graph.src.graph_store.build import RelationMap, load_relation_map
 from graph.src.graph_store.schema import Graph
 from graph.src.query.traverse import Path, find_paths
 from graph.src.trust.conflicts import RelationalConflict, find_relational_conflicts
+
+_LOGGER = logging.getLogger(__name__)
 
 MAX_HOPS = 3
 
@@ -140,6 +143,10 @@ def _escalate_relation(
     disambiguation. Raises RuntimeError (no key / all models exhausted) up to
     the caller, which treats that as "could not escalate" rather than crashing.
     """
+    _LOGGER.info(
+        "No relation cued from the question's own words - escalating to a "
+        "model to name which relation this question is asking about"
+    )
     if pool is None:
         from shared.clients.openrouter import OpenRouterPool
 
@@ -152,6 +159,10 @@ def _escalate_relation(
     text, model = pool.generate([prompt], description="relation disambiguation")
     named = {t.strip() for t in text.split(",")}
     valid = {r for r in named if r in relations.inverses}
+    if valid:
+        _LOGGER.info("Model %s named relation(s): %s", model, sorted(valid))
+    else:
+        _LOGGER.info("Model %s named nothing usable", model)
     return valid, model
 
 
@@ -272,6 +283,7 @@ def _profile_result(
     to the phrasing step. See `docs/decisions.md` ADR-023.
     """
     edges = graph.neighbours(start.key)
+    _LOGGER.info("Profile: %d edge(s) touch %s in either direction", len(edges), start.name)
     if not edges:
         return RouterResult(
             "not_found", start, (), (), (), escalated, escalation_model
@@ -321,11 +333,13 @@ def route_question(
     escalated = False
     escalation_model: str | None = None
 
+    _LOGGER.info("Resolving entity mention(s) in: %r", question)
     mentions = find_entity_mentions(graph, question)
     if not mentions:
         try:
             result = disambiguate(graph, question, pool=pool)
-        except RuntimeError:
+        except RuntimeError as error:
+            _LOGGER.info("Escalation could not run (%s) - abstaining", error)
             return RouterResult("unresolved_entity", None, (), (), (), True, None)
         escalated, escalation_model = result.escalated, result.model
         if result.mention is None:
@@ -333,10 +347,24 @@ def route_question(
                 "unresolved_entity", None, (), (), (), escalated, escalation_model
             )
         mentions = [result.mention]
+    else:
+        _LOGGER.info(
+            "Found %d known entity mention(s): %s",
+            len(mentions),
+            [m.name for m in mentions],
+        )
 
     if len(mentions) >= 2:
         start, goal = mentions[0], mentions[1]
+        _LOGGER.info(
+            "Two entities named directly - searching for a path from %s to %s "
+            "(max %d hops)",
+            start.name,
+            goal.name,
+            MAX_HOPS,
+        )
         paths = find_paths(graph, start.key, goal.key, max_hops=MAX_HOPS)
+        _LOGGER.info("Traversal found %d path(s)", len(paths))
         status = "answered" if paths else "not_found"
         return RouterResult(
             status, start, tuple(paths), (), (), escalated, escalation_model
@@ -346,16 +374,24 @@ def route_question(
     relations = load_relation_map()
     cues = relation_cues(relations)
     cued = cued_relations(cues, question)
+    if cued:
+        _LOGGER.info("Cued relation(s) from the question's own words: %s", sorted(cued))
 
     if not cued:
         try:
             cued, model = _escalate_relation(relations, question, pool=pool)
-        except RuntimeError:
+        except RuntimeError as error:
+            _LOGGER.info("Relation escalation could not run (%s)", error)
             cued = set()
             model = None
         escalated = True
         escalation_model = model or escalation_model
         if not cued:
+            _LOGGER.info(
+                "No relation cued or escalated for %s - falling back to a "
+                "profile of every known fact about this entity",
+                start.name,
+            )
             # No relation named or inferable - "Who is Ederon Fellgard?" has
             # no relation word in it at all, and there is nothing wrong to
             # escalate further about. Rather than an honest-but-unhelpful
@@ -374,6 +410,14 @@ def route_question(
         if p.edges and all(e.relation in cued for e in p.edges) and _no_consecutive_repeat(p)
     ]
     candidates = _select_candidates(cued_paths)
+    _LOGGER.info(
+        "Bounded traversal from %s found %d total path(s), %d matching every "
+        "cued relation, %d surviving coverage + shortest-path selection",
+        start.name,
+        len(all_paths),
+        len(cued_paths),
+        len(candidates),
+    )
 
     touched = {start.key} | {n for p in all_paths for n in p.nodes}
     all_conflicts = find_relational_conflicts(graph, corpus_root)
@@ -383,13 +427,29 @@ def route_question(
     excluded_pairs = {
         (c.entity, c.excluded_target) for c in conflicts if c.status in ("excluded", "denies")
     }
+    if conflicts:
+        _LOGGER.info(
+            "Same-tier conflict check found %d relevant finding(s): %s",
+            len(conflicts),
+            [
+                f"{c.entity} -> {c.excluded_target} ({c.status})"
+                for c in conflicts
+            ],
+        )
 
     def is_excluded(path: Path) -> bool:
         return any((e.source, e.target) in excluded_pairs for e in path.edges)
 
     surviving = [p for p in candidates if not is_excluded(p)]
+    if excluded_pairs:
+        _LOGGER.info(
+            "%d of %d candidate path(s) survive same-tier exclusion",
+            len(surviving),
+            len(candidates),
+        )
 
     if not surviving:
+        _LOGGER.info("No candidate path survives - status: not_found")
         return RouterResult(
             "not_found", start, tuple(candidates), conflicts, tuple(cued), escalated, escalation_model
         )
@@ -400,9 +460,16 @@ def route_question(
 
     if len(ends) == 1:
         winning = next(iter(ends.values()))
+        _LOGGER.info("Exactly one end node survived - status: answered")
         return RouterResult(
             "answered", start, tuple(winning), conflicts, tuple(cued), escalated, escalation_model
         )
+
+    _LOGGER.info(
+        "%d distinct end nodes survived - breaking the tie with the "
+        "question's own wording",
+        len(ends),
+    )
 
     # MEASURED BUG: question_tokens() (unlike this stopword filter) keeps
     # "the" verbatim, on purpose - several corpus names carry it as a title,
@@ -429,11 +496,15 @@ def route_question(
     winners = [ps for score, ps in scored if score == max_overlap]
 
     if len(winners) == 1:
+        _LOGGER.info("Tie-break resolved to a single end node - status: answered")
         return RouterResult(
             "answered", start, tuple(winners[0]), conflicts, tuple(cued), escalated, escalation_model
         )
 
     all_winning_paths = tuple(p for ps in winners for p in ps)
+    _LOGGER.info(
+        "Tie-break left %d end node(s) genuinely tied - status: any_of", len(winners)
+    )
     return RouterResult(
         "any_of", start, all_winning_paths, conflicts, tuple(cued), escalated, escalation_model
     )

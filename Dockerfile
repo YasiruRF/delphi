@@ -30,8 +30,11 @@ ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
 
 # Dependency-free healthcheck (same reasoning as shared/clients/retry.py's
-# "no new dependency for one HTTP call") - urllib is stdlib.
+# "no new dependency for one HTTP call") - urllib is stdlib. Streamlit
+# serves its own health endpoint at /_stcore/health (verified in this
+# environment - see docs/decisions.md ADR-025).
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=6 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000', timeout=2)" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/_stcore/health', timeout=2)" || exit 1
 
-CMD ["python", "-m", "ui.app"]
+# Streamlit since 2026-08-31 (ADR-025) - was `python -m ui.app` (Flask).
+CMD ["streamlit", "run", "ui/app.py", "--server.port=8000", "--server.address=0.0.0.0", "--server.headless=true", "--browser.gatherUsageStats=false"]

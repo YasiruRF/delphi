@@ -96,7 +96,7 @@ Ask a real question, with a UI, once the graph/answer setup above is installed:
 
 ```
 pip install -r ui/requirements.txt
-python -m ui.app        # http://localhost:8000
+streamlit run ui/app.py --server.port=8000   # http://localhost:8000
 ```
 
 No `OPENROUTER_API_KEY` required to try it — without one, answers fall back

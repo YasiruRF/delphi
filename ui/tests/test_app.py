@@ -1,48 +1,62 @@
-"""Flask test-client checks for the demo UI.
+"""Streamlit `AppTest` checks for the demo UI - no browser, no network.
 
-No browser, no network - `app.test_client()` drives requests in-process. The
-graph is built once (module scope) against the real corpus, same as
-`graph/tests/test_router.py`'s integration tests, and skipped if the corpus
-is not present.
+`AppTest` runs the script in-process and gives back the rendered element
+tree, the same boundary `ui.app.test_client()` gave the retired Flask
+tests. The graph is built once per `AppTest.run()` against the real corpus
+(`ui.state.get_graph` is `st.cache_resource`-cached, so repeated runs in one
+process do not rebuild it), and every test here is skipped if the corpus is
+not present, same as before.
 """
 
 from __future__ import annotations
 
+import pathlib
+
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from shared.settings import get_settings
 
+#: AppTest.from_file resolves a relative path against the *calling test
+#: file's* directory, not the repo root or cwd - absolute paths sidestep
+#: that entirely and keep this file runnable via `pytest ui/tests/` from
+#: anywhere.
+_UI_DIR = pathlib.Path(__file__).resolve().parent.parent
+APP_PATH = _UI_DIR / "app.py"
+GRAPH_PAGE_PATH = _UI_DIR / "pages" / "1_Graph.py"
 
-@pytest.fixture(scope="module")
-def client():
+
+def _skip_if_no_corpus() -> None:
     if not get_settings().corpus_path.is_dir():
         pytest.skip("Corpus not present; see README.md")
 
-    from ui.app import app
 
-    app.config.update(TESTING=True)
-    return app.test_client()
-
-
-def test_index_page_loads(client):
-    response = client.get("/")
-    assert response.status_code == 200
-    assert b"Delphi" in response.data
-    assert b"<form" in response.data
+def _ask(question: str):
+    at = AppTest.from_file(APP_PATH, default_timeout=120)
+    at.run()
+    at.text_area(key="question").set_value(question)
+    ask_button = next(b for b in at.button if b.label == "Ask")
+    ask_button.click().run()
+    return at
 
 
-def test_a_known_good_question_returns_the_evidence_trail(client):
-    response = client.post(
-        "/ask",
-        data={
-            "question": (
-                "Which accord was ultimately won by the faction of which "
-                "Ederon Fellgard is a member?"
-            )
-        },
+def test_index_page_loads():
+    _skip_if_no_corpus()
+    at = AppTest.from_file(APP_PATH, default_timeout=120)
+    at.run()
+    assert not at.exception
+    assert any(t.value == "Delphi" for t in at.title)
+    assert any(b.label == "Ask" for b in at.button)
+
+
+def test_a_known_good_question_returns_the_evidence_trail():
+    _skip_if_no_corpus()
+    at = _ask(
+        "Which accord was ultimately won by the faction of which "
+        "Ederon Fellgard is a member?"
     )
-    assert response.status_code == 200
-    page = response.data.decode("utf-8")
+    assert not at.exception
+    page = "\n".join(m.value for m in at.markdown)
     assert "The Leaden Accord" in page
     assert "member_of" in page
     assert "victor_of" in page
@@ -50,57 +64,57 @@ def test_a_known_good_question_returns_the_evidence_trail(client):
     assert "wiki/ederon_fellgard.md" in page
 
 
-def test_a_conflict_is_shown_when_the_answer_touches_one(client):
-    response = client.post(
-        "/ask",
-        data={
-            "question": (
-                "Which accord was ultimately won by the faction of which "
-                "Ederon Fellgard is a member?"
-            )
-        },
+def test_a_conflict_is_shown_when_the_answer_touches_one():
+    _skip_if_no_corpus()
+    at = _ask(
+        "Which accord was ultimately won by the faction of which "
+        "Ederon Fellgard is a member?"
     )
-    page = response.data.decode("utf-8")
-    assert "Purge of Blackport" in page
-    assert "denies" in page
+    page = "\n".join(m.value for m in at.markdown)
+    warnings = "\n".join(w.value for w in at.warning)
+    assert "Purge of Blackport" in (page + warnings)
+    assert "denies" in (page + warnings)
 
 
-def test_an_unanswerable_question_gets_an_honest_response_not_a_guess(client):
-    response = client.post("/ask", data={"question": "What did nobody ever ask about?"})
-    assert response.status_code == 200
-    page = response.data.decode("utf-8")
-    assert "unresolved entity" in page.lower() or "does not name an entity" in page.lower()
+def test_an_unanswerable_question_gets_an_honest_response_not_a_guess():
+    _skip_if_no_corpus()
+    at = _ask("What did nobody ever ask about?")
+    assert not at.exception
+    page = "\n".join(m.value for m in at.markdown).lower()
+    assert "unresolved entity" in page or "does not name an entity" in page
 
 
-def test_an_empty_question_does_not_crash(client):
-    response = client.post("/ask", data={"question": ""})
-    assert response.status_code == 200
-    assert b"<form" in response.data
+def test_an_empty_question_does_not_crash():
+    _skip_if_no_corpus()
+    at = AppTest.from_file(APP_PATH, default_timeout=120)
+    at.run()
+    ask_button = next(b for b in at.button if b.label == "Ask")
+    ask_button.click().run()
+    assert not at.exception
+    assert any("question first" in i.value for i in at.info)
 
 
-def test_graph_page_loads(client):
-    response = client.get("/graph")
-    assert response.status_code == 200
-    assert b"vis-network" in response.data
-    assert b"character" in response.data  # the legend
+def test_the_processing_terminal_shows_the_real_router_trace():
+    """The whole point of the terminal (this session's UI request): it must
+    be the actual `graph.src.query.router`/`graph.src.answer.writer` trace,
+    not a narrative reconstructed after the fact - so the router's own
+    module name has to appear in it, not just the final answer text."""
+    _skip_if_no_corpus()
+    at = _ask("Who is Ederon Fellgard?")
+    assert not at.exception
+    terminal_blocks = [m.value for m in at.markdown if "background:#1c1a17" in m.value]
+    assert terminal_blocks
+    terminal = terminal_blocks[-1]
+    assert "graph.src.query.router" in terminal
+    assert "Ederon Fellgard" in terminal
 
 
-def test_graph_data_matches_the_built_graph(client):
-    response = client.get("/graph/data")
-    assert response.status_code == 200
-    payload = response.get_json()
-
-    assert payload["node_count"] == 117
-    assert payload["edge_count"] == 267
-    assert len(payload["nodes"]) == payload["node_count"]
-    assert len(payload["edges"]) == payload["edge_count"]
-
-    node = payload["nodes"][0]
-    assert {"id", "label", "group", "title"} <= node.keys()
-
-    edge = payload["edges"][0]
-    assert {"from", "to", "label", "title", "dashes"} <= edge.keys()
-    # Every edge must reference nodes that are actually in the node set -
-    # a dangling edge would silently break the visualisation.
-    node_ids = {n["id"] for n in payload["nodes"]}
-    assert all(e["from"] in node_ids and e["to"] in node_ids for e in payload["edges"])
+def test_graph_page_loads_with_the_full_built_graph():
+    _skip_if_no_corpus()
+    at = AppTest.from_file(GRAPH_PAGE_PATH, default_timeout=60)
+    at.run()
+    assert not at.exception
+    assert any("knowledge graph" in t.value for t in at.title)
+    caption = " ".join(c.value for c in at.caption)
+    assert "117 entities" in caption
+    assert "267 edges" in caption
