@@ -121,9 +121,9 @@ def disambiguate(
     """Escalate to a model only when no entity resolved deterministically.
 
     Args:
-        pool: A ``shared.clients.gemini.GeminiPool``, injected so tests can
-            pass a fake without a network call. Built fresh (which requires
-            ``GOOGLE_API_KEY``) when omitted.
+        pool: A ``shared.clients.openrouter.OpenRouterPool``, injected so
+            tests can pass a fake without a network call. Built fresh (which
+            requires ``OPENROUTER_API_KEY``) when omitted.
 
     Raises:
         RuntimeError: If no pool is given and none can be built (no API key)
@@ -131,9 +131,9 @@ def disambiguate(
             graceful "could not escalate" outcome should catch this.
     """
     if pool is None:
-        from shared.clients.gemini import GeminiPool
+        from shared.clients.openrouter import OpenRouterPool
 
-        pool = GeminiPool()
+        pool = OpenRouterPool()
 
     known = sorted({node.name for node in graph.nodes.values()})
     prompt = _DISAMBIGUATION_PROMPT.format(known="\n".join(known), question=question)
