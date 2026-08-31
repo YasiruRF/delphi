@@ -1668,12 +1668,20 @@ Verified in this environment: `docker-compose.yml` parses as valid YAML;
 `launcher.py` compiles and its file-system logic
 (`launcher/tests/test_launcher.py`) is unit-tested — env-file bootstrap, the
 repo-root sanity check, and the health-poll success/timeout paths, with
-`urlopen` faked; running the launcher with Docker absent produces the
-intended clean, actionable failure message and exit code 1, not a
-traceback. **Not verified**: an actual `docker build`/`docker compose up`,
-because Docker itself is not installed in this dev environment. This is
-recorded in `docs/TODO.md` rather than silently assumed working — the
-project's own standing rule.
+`urlopen` faked; running the launcher (both `python launcher.py` and, once
+built, the actual frozen Linux binary — this environment's own OS, so
+`launcher/build_linux_binary.sh` runs here unlike the Windows one) with
+Docker absent produces the intended clean, actionable failure message and
+exit code 1, not a traceback, in both forms. The frozen binary specifically
+confirms the `sys.executable`-based `REPO_ROOT` fix works for real: run from
+the project root it passes the `docker-compose.yml` check silently, and run
+from an unrelated folder it fails with the intended "run me from the
+project's root" message rather than silently doing the wrong thing.
+**Not verified**: an actual `docker build`/`docker compose up`, because
+Docker itself is not installed in this dev environment. This is recorded in
+`docs/TODO.md` rather than silently assumed working — the project's own
+standing rule. The Windows `.exe` inherits the same untested-Docker-step
+caveat and additionally cannot be built at all from here, per above.
 
 *Status: accepted; the launcher's file-system logic is validated by
 `launcher/tests/test_launcher.py`. The Docker build itself needs

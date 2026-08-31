@@ -5,6 +5,14 @@ index/
 *.sqlite
 *.sqlite3
 
+# PyInstaller output (launcher/README.md documents building these locally via
+# launcher/build_linux_binary.sh / build_windows_exe.bat) — the binaries
+# themselves are never committed, same reasoning as any other build artifact.
+launcher/dist/
+launcher/*.spec
+/Delphi
+/Delphi.exe
+
 # Generated facts (extraction team's pipeline output) — data/samples/ stays committed
 data/facts/*
 !data/facts/.gitkeep

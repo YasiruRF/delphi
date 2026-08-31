@@ -65,14 +65,17 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
 - [x] Docker + a desktop launcher for `ui/app.py`. Done 2026-08-31:
       `Dockerfile`/`docker-compose.yml` at the repo root combine all three
       requirements files; `Delphi.bat`/`Delphi.sh`/`launcher/launcher.py`
-      build/start the container and open the browser automatically. A real
-      standalone `Delphi.exe` needs one Windows-side build step
-      (`launcher/build_windows_exe.bat`) — PyInstaller does not
-      cross-compile, so it cannot be produced from this project's Linux dev
-      environment; see `launcher/README.md`. **Not yet verified against a
-      real `docker build`/`docker compose up`** — no Docker install in this
-      dev environment either; verify on a machine that has Docker before
-      the demo.
+      build/start the container and open the browser automatically. A
+      standalone Linux binary was actually built and run here
+      (`launcher/build_linux_binary.sh`) — same-OS build, no cross-compile
+      problem — and confirmed to fail cleanly both with Docker absent and
+      when run from the wrong folder. The Windows `Delphi.exe` needs one
+      Windows-side build step (`launcher/build_windows_exe.bat`) instead —
+      PyInstaller does not cross-compile, so it cannot be produced from this
+      project's Linux dev environment; see `launcher/README.md`. **Not yet
+      verified against a real `docker build`/`docker compose up`** — no
+      Docker install in this dev environment; verify on a machine that has
+      Docker before the demo.
 - [ ] `OPENROUTER_API_KEY` needs a real key in `.env` before the answer
       writer's phrasing step can run for real — see `.env.example`. Without
       one, `write_answer` falls back to the deterministic template path

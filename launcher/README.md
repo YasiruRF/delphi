@@ -18,14 +18,42 @@ the container and opens a tab.
   answers, opens the default browser, and prints how to stop the container
   afterward (`docker compose down`).
 
-## A standalone `Delphi.exe` (no Python required on the target machine)
+## A standalone binary (no Python required on the target machine)
+
+### Linux — build it here, right now
+
+Unlike the Windows case below, PyInstaller does not need to cross-compile
+for this one — same OS, same architecture. Actually built and run in this
+project's own dev environment while writing this:
+
+```
+cd launcher
+./build_linux_binary.sh
+```
+
+Produces `launcher/dist/Delphi`. Move it into the project's root folder
+(next to `docker-compose.yml` — `launcher.py` checks for it and fails with a
+clear message if it is missing) and run it exactly like `Delphi.sh`. Docker
+still needs to be installed on the machine running it; Python does not,
+since PyInstaller bundles the interpreter into the binary. Verified in this
+environment: the built binary starts, reports "Docker was not found on
+PATH" cleanly when Docker is absent (exit code 1, no traceback), and fails
+with the same clear "run me from the project root" message when moved
+somewhere without `docker-compose.yml` next to it — the one correctness
+issue a frozen build introduces (`__file__` resolves inside a temp
+extraction dir once frozen, so `REPO_ROOT` is computed from
+`sys.executable` instead; see `launcher.py`). *Not* verified: an actual
+`docker compose up`, since Docker itself is not installed here — see
+`docs/TODO.md`.
+
+### Windows — needs an actual Windows machine
 
 Being honest about a real constraint: PyInstaller does not cross-compile. A
-genuine Windows `.exe` has to be *built on Windows* - it cannot be produced
+genuine Windows `.exe` has to be *built on Windows* — it cannot be produced
 from this project's own Linux development environment (checked: no Windows
-toolchain, no Wine, no PyInstaller installed there either). So the `.exe`
-itself is not a file that lives in this repo; `build_windows_exe.bat` is the
-one-time step that produces it, on whichever Windows machine you run it from:
+toolchain, no Wine either). So the `.exe` itself is not a file that lives in
+this repo; `build_windows_exe.bat` is the one-time step that produces it, on
+whichever Windows machine you run it from:
 
 ```
 cd launcher
@@ -33,11 +61,8 @@ build_windows_exe.bat
 ```
 
 This installs PyInstaller and produces `launcher\dist\Delphi.exe`. Move that
-file into the project's root folder (next to `docker-compose.yml` -
-`launcher.py` checks for it and fails with a clear message if it is missing)
-and double-click it exactly like `Delphi.bat` - Docker Desktop still needs to
-be installed on the machine running it, but Python does not, since
-PyInstaller bundles the interpreter into the `.exe`.
+file into the project's root folder (next to `docker-compose.yml`) and
+double-click it exactly like `Delphi.bat`.
 
 ## Stopping Delphi
 

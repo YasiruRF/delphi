@@ -107,12 +107,14 @@ to a deterministic templated sentence built from the same verified evidence
 
 `Delphi.bat` (Windows) / `Delphi.sh` (Linux/Mac) build the image, start the
 container, and open the browser automatically — needs Docker Desktop and
-Python installed, nothing else. A standalone `Delphi.exe` that needs neither
-Python nor a manual `pip install` can be built from `launcher/launcher.py`
-via `launcher/build_windows_exe.bat` (one Windows-side step — PyInstaller
-does not cross-compile, so it cannot be produced from this project's own
-Linux dev environment). See `launcher/README.md` for all of this, and
-`docs/decisions.md` ADR-021 for why it's built this way.
+Python installed, nothing else. A standalone binary that needs neither
+Python nor a manual `pip install` can be built from `launcher/launcher.py`:
+`launcher/build_linux_binary.sh` on Linux (built and verified in this
+project's own dev environment), `launcher/build_windows_exe.bat` on Windows
+(one Windows-side step — PyInstaller does not cross-compile, so a real
+`.exe` cannot be produced from this project's Linux dev environment). See
+`launcher/README.md` for all of this, and `docs/decisions.md` ADR-021 for
+why it's built this way.
 
 `data/samples/` has a small, hand-verified example (traced by hand against
 the real archive, including the one measured same-tier conflict) of what a

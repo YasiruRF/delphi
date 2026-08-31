@@ -12,11 +12,15 @@ whole-project milestones only.
   app (all three requirements files, one image, since `ui/app.py` already
   imports `extraction`/`graph`/`shared` directly). `Delphi.bat` / `Delphi.sh`
   / `launcher/launcher.py` build, start, health-poll, and open the browser
-  automatically — no Docker/network parts could be verified in this dev
-  environment (no Docker install here), so that step is flagged, not
-  assumed, in `docs/TODO.md`. A real `Delphi.exe` needs one Windows-side
-  PyInstaller build (`launcher/build_windows_exe.bat`) — cannot be produced
-  from this Linux environment; see `docs/decisions.md` ADR-021.
+  automatically. A standalone Linux binary (`launcher/build_linux_binary.sh`)
+  was actually built and run in this environment — confirmed it fails
+  cleanly both with Docker absent and when run from the wrong folder, and
+  that the frozen-binary `REPO_ROOT` fix (`sys.executable`, not `__file__`)
+  works for real, not just in theory. The Docker `up`/`build` step itself
+  could not be verified — no Docker install here — flagged, not assumed, in
+  `docs/TODO.md`. A real `Delphi.exe` needs one Windows-side PyInstaller
+  build (`launcher/build_windows_exe.bat`) — cannot be produced from this
+  Linux environment; see `docs/decisions.md` ADR-021.
 - **Delphi answers a question end-to-end for the first time.** The question
   router, answer writer, and a minimal UI were built on top of the ported
   graph/traversal code above (`graph/PROGRESS.md` has the graph-team detail;
