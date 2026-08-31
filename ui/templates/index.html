@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Delphi - Ashen Era Knowledge Engine</title>
+  <style>
+    :root {
+      --ink: #1c1a17;
+      --paper: #faf6ef;
+      --line: #d8cfbe;
+      --accent: #7a3b2e;
+      --muted: #8a8172;
+      --ok: #3c6e47;
+      --warn: #a85b1f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Georgia, 'Times New Roman', serif;
+      background: var(--paper);
+      color: var(--ink);
+      padding: 2rem 1.25rem 4rem;
+    }
+    main { max-width: 46rem; margin: 0 auto; }
+    h1 { font-size: 1.6rem; margin-bottom: 0.1rem; }
+    .subtitle { color: var(--muted); margin-top: 0; margin-bottom: 1.75rem; font-size: 0.95rem; }
+    form.ask { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
+    textarea {
+      font-family: inherit;
+      font-size: 1rem;
+      padding: 0.7rem;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: #fff;
+      color: var(--ink);
+      resize: vertical;
+      min-height: 3.2rem;
+    }
+    button {
+      align-self: flex-start;
+      font-family: inherit;
+      font-size: 0.95rem;
+      padding: 0.5rem 1.1rem;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    button:hover { opacity: 0.9; }
+    .examples { margin-bottom: 2rem; font-size: 0.85rem; color: var(--muted); }
+    .examples button {
+      display: block;
+      text-align: left;
+      background: none;
+      color: var(--accent);
+      border: none;
+      padding: 0.15rem 0;
+      cursor: pointer;
+      font-size: 0.85rem;
+      text-decoration: underline;
+    }
+    .result { border: 1px solid var(--line); border-radius: 6px; padding: 1.1rem 1.3rem; background: #fff; }
+    .badges { display: flex; gap: 0.4rem; margin-bottom: 0.7rem; flex-wrap: wrap; }
+    .badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      padding: 0.15rem 0.5rem;
+      border-radius: 3px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .badge.status-answered, .badge.status-any_of { color: var(--ok); border-color: var(--ok); }
+    .badge.status-not_found, .badge.status-unresolved_entity, .badge.status-unresolved_relation {
+      color: var(--warn); border-color: var(--warn);
+    }
+    .answer-text { font-size: 1.05rem; line-height: 1.5; margin: 0 0 1rem; }
+    h2 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 1.1rem 0 0.4rem; }
+    ol.hops { margin: 0; padding-left: 1.2rem; }
+    ol.hops li { margin-bottom: 0.55rem; font-size: 0.92rem; }
+    .hop-relation { color: var(--accent); font-weight: bold; }
+    .cite { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 0.1rem; }
+    .conflict { border-left: 3px solid var(--warn); padding-left: 0.7rem; margin-bottom: 0.6rem; font-size: 0.9rem; }
+    .conflict .denial { font-style: italic; color: var(--muted); }
+    .empty { color: var(--muted); font-style: italic; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Delphi</h1>
+  <p class="subtitle">Ashen Era Knowledge Engine - ask a multi-hop question; every hop and every conflict is shown, not just the sentence.</p>
+
+  <form class="ask" method="post" action="/ask">
+    <textarea name="question" id="question" placeholder="e.g. Which accord was ultimately won by the faction of which Ederon Fellgard is a member?">{{ question }}</textarea>
+    <button type="submit">Ask</button>
+  </form>
+
+  <div class="examples">
+    Try:
+    {% for example in examples %}
+    <button type="button" onclick="document.getElementById('question').value = this.textContent; document.getElementById('question').focus();">{{ example }}</button>
+    {% endfor %}
+  </div>
+
+  {% if result %}
+  <div class="result">
+    <div class="badges">
+      <span class="badge status-{{ result.status }}">{{ result.status.replace('_', ' ') }}</span>
+      <span class="badge">{{ {'model': 'AI-phrased', 'template': 'templated', 'none': 'no phrasing needed'}[result.phrasing] }}{% if result.model %} - {{ result.model }}{% endif %}</span>
+    </div>
+
+    <p class="answer-text">{{ result.text }}</p>
+
+    {% if result.hops %}
+    <h2>Evidence trail</h2>
+    <ol class="hops">
+      {% for hop in result.hops %}
+      <li>
+        {{ hop.from }} <span class="hop-relation">--[{{ hop.relation }}]--&gt;</span> {{ hop.to }}
+        <span class="cite">{{ hop.document }} - field "{{ hop.field }}" (row {{ hop.row }}), tier {{ hop.tier }}: {{ hop.raw }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+
+    {% if result.conflicts %}
+    <h2>Conflicts found along the way</h2>
+    {% for conflict in result.conflicts %}
+    <div class="conflict">
+      <strong>{{ conflict.entity }}</strong>'s own page ({{ conflict.home_document }}) <strong>{{ conflict.status }}</strong>
+      {{ conflict.relation }} to {{ conflict.excluded_target }}.
+      {% if conflict.denial_sentence %}<span class="denial">"{{ conflict.denial_sentence }}"</span>{% endif %}
+    </div>
+    {% endfor %}
+    {% endif %}
+  </div>
+  {% elif question %}
+  <p class="empty">Ask a question above.</p>
+  {% endif %}
+</main>
+</body>
+</html>

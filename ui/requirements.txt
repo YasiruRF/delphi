@@ -1,0 +1,12 @@
+# UI team's own dependencies.
+#
+# One dependency: a demo surface for one form and one result panel does not
+# need a JS build step or a second SDK. Flask is easy to Dockerize and to
+# wrap for a desktop launcher, which is the next task after this one.
+#
+# graph/, extraction/, and shared/ deps (PyYAML, python-dotenv, etc.) are
+# still required to run this - install extraction/requirements.txt and
+# graph/requirements.txt alongside this file. Docker packaging combines
+# all three.
+
+flask==3.1.3

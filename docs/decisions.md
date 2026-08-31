@@ -1431,3 +1431,181 @@ corpus shape instead of checking it.
 
 *Status: accepted, validated against the live corpus and by
 `graph/tests/test_conflicts.py`.*
+
+---
+
+## ADR-019 — The question router matches relations by cue words, not word order, and stops at full coverage
+
+**Problem**
+
+`docs/TODO.md` called for the question router beyond `traverse.py`:
+`Architecture.md` SS4.2 says match a question to a known shape and escalate
+only the unmatched remainder. The obvious implementation reads a question
+left to right and assumes relation words appear in hop order. That is wrong
+on this project's own central worked example: *"Which accord was ultimately
+won by the faction of which Ederon Fellgard is a member?"* states
+`victor_of` ("won by") **before** `member_of` ("is a member") in the
+sentence, even though `member_of` is hop one. A sequencer keyed on text
+position gets the worked example wrong.
+
+**Decision**
+
+`graph/src/query/router.py` does not sequence relations from word order at
+all. It resolves the start entity by exact match (reusing
+`shared/entities.py`'s normalisation, per ADR-011 - no fuzzy step), then
+builds a cue-word vocabulary per relation directly from
+`config/relations.yaml` (via `graph_store.build.load_relation_map` - the
+same config the graph builder reads, so the router's vocabulary cannot drift
+from what edges the graph actually has), then runs the existing
+`traverse.find_paths` (bounded, already returns every alternate route) and
+keeps only paths whose edges are *all* relations the question names
+somewhere - order-independent by construction, so the 1b_007 word-order
+problem does not arise.
+
+**Two measured bugs found while validating this against the real corpus,
+both fixed before this shipped**
+
+1. **A cued relation can double back through itself to a sibling.**
+   `traverse.find_paths` is deliberately bidirectional (`Graph.neighbours`
+   returns in- and out-edges together - correct for reaching a faction that
+   only records its own membership on individual pages). At a high-fan-in
+   hub, that same bidirectionality lets a walk arrive at a node via one
+   `member_of` edge and leave via a *different* `member_of` edge back down
+   to a sibling: `Ederon Fellgard -> member_of -> Iron-Ring Cartel ->
+   member_of -> Caedmon Fellgard` is a real path in the graph, ties the
+   genuine two-hop answer in length, and - because Ederon and Caedmon share
+   the surname "Fellgard" - won the SS4.4 word-overlap tie-break outright
+   when first tested against the actual 1b_007 question text, producing a
+   confident, wrong person as the answer. Fixed by rejecting any candidate
+   path that uses the same relation on two consecutive hops
+   (`_no_consecutive_repeat`) - no `acceptable_paths` entry in
+   `eval/answer_key.json` repeats a relation consecutively, so this is a
+   measured exclusion, not a guess.
+2. **"Longest cued chain" is the wrong stopping rule.**
+   `config/relations.yaml` maps `Known participant`/`Notable fighter` - real
+   fields naming notable combatants on a *conflict's own page* - to
+   `member_of`'s reverse direction, the same mapping an ordinary faction's
+   `Members` row gets. That is a legitimate mapping for the graph's own
+   purposes, but it means a cued chain can validly continue past the correct
+   two-hop answer into a third hop landing on a named combatant the corpus
+   never meant as an answer to a membership/victory question - measured
+   directly: the 1b_007 question resolved to a random combatant of The
+   Leaden Accord until this was caught. "Keep only the longest cued path"
+   (tried first) silently prefers that noise over the correct, shorter
+   answer. Fixed with `_select_candidates`: score each cued path by how many
+   *distinct* cued relations it uses, keep only the paths at the maximum
+   score, then take the shortest among those. A path that has touched every
+   relation the question named has said everything the question asked for;
+   a longer path with the same coverage adds hops without adding relations,
+   which is exactly the noise above.
+3. **`victor_of`'s vocabulary had no path to "win."** `config/relations.yaml`
+   gives `victor_of` the words "victor" (field names) and "won" (from the
+   inverse `won_by`) - neither shares a strippable suffix with the irregular
+   form "win", and the real dev question `1b_022` asks "...ultimately win?".
+   Fixed with a small, general suffix-stripper (`wields`/`wielded`,
+   `rules`/`ruling`, etc. - regular English morphology, not per-question)
+   plus one explicit, documented irregular-verb pair (`win`/`wins`/`winning`
+   → `won`). Exact-token matching means this cannot collide with corpus
+   names that merely *contain* "win" as a substring (`The Winter Reckoning`
+   tokenises to `winter`, not `win` - a different token entirely), which was
+   checked before this was added, not assumed safe.
+
+**Escalation**
+
+A question naming no known entity, or cueing no known relation, escalates
+once to a model (`graph/src/entity_resolution/disambiguate.py`'s
+`disambiguate`, and `router._escalate_relation`) - the model's answer is
+only trusted if it exact-matches a name/relation the graph actually has,
+same rule ADR-011 applies to fuzzy string matching. Every escalation is
+recorded on `RouterResult` so a report can count what fraction of questions
+needed one, per `Architecture.md`'s "deterministic-first, every escalation
+counted" rule.
+
+**What this does not do**
+
+It does not merge `extraction/`'s output into the graph - `build_graph` only
+ingests `wiki/` evidence today, so `authority.py`'s cross-tier resolution
+does not yet affect traversal, only `conflicts.py`'s same-tier check does
+(both entities are `wiki/`). Recorded in `docs/limitations.md` rather than
+silently answered as if solved. It also does not attempt general sentence
+parsing or dependency structure - the cue-word approach is deliberately
+shallow, chosen because the deeper approach (an LLM translating the question
+into a graph query) is exactly what ADR-002/ADR-017 measured out for this
+corpus's failure mode: a mistranslated query is structurally
+indistinguishable from a correct one.
+
+**Validation**
+
+`graph/tests/test_router.py`: synthetic-graph unit tests pin both measured
+bugs directly (a fixture with a real sibling-hub path, and a fixture where a
+longer chain ties a shorter one's coverage). Real-corpus integration tests
+reproduce `Architecture.md` SS5's worked example exactly (`Ederon Fellgard`
+→ `The Leaden Accord`, with `The Purge of Blackport` excluded as the
+denied candidate), reach `The War of Drowned Light` for the reverse-lookup
+case, and reproduce `eval/answer_key.json`'s own documented
+fourteen-answer `any_of` case for the 1b_006 shape exactly (14, not 13 or
+15) rather than guessing one.
+
+*Status: accepted, validated against the live corpus and by
+`graph/tests/test_router.py`.*
+
+---
+
+## ADR-020 — Answer phrasing runs on OpenRouter, with a deterministic template as the only fallback
+
+**Problem**
+
+`Architecture.md` SS4.5 needs a model to turn an already-verified fact chain
+into a cited sentence - never to do the reasoning itself. `shared/clients/`
+had a working Gemini client (`gemini.py`, used for OCR) but no client for
+`OPENROUTER_API_KEY`, which `shared/settings.py` already read from the
+environment with nothing consuming it. The project owner asked, mid-build,
+for the final presentation's answer phrasing to run on OpenRouter
+specifically, not Gemini.
+
+**Decision**
+
+`shared/clients/openrouter.py`, mirroring `gemini.py`'s shape exactly
+(rotation across several free models, response cache keyed on the prompt,
+`generate(contents) -> (text, model)`) so `graph/src/answer/writer.py` can
+treat it as a drop-in phrasing backend. Gemini stays the OCR client and is
+untouched. Per the project owner's explicit choice: OpenRouter is the only
+phrasing backend (not tried-then-fallback-to-Gemini) - if it is unavailable,
+`write_answer` falls back directly to a deterministic templated sentence
+built from the same verified chain, never to Gemini for this step.
+
+**Why a separate cache directory, not gemini.py's**
+
+`.cache/responses_openrouter/`, not `.cache/responses/`. The two providers
+can phrase the same verified chain differently; a shared cache key would let
+one silently serve the other's answer, which is exactly the kind of
+provenance leak this project's citation discipline exists to prevent.
+
+**Why the deterministic fallback exists at all**
+
+The dev environment this was built in has no `.env`/`OPENROUTER_API_KEY` at
+all, and the project's own quota notes mean a demo must run on a warm cache
+regardless. `AnswerResult.phrasing` records `"model"` or `"template"` so the
+UI shows which one produced an answer - this is the same source-honesty
+rule the rest of the system applies to every fact, applied to the answer's
+own authorship. The fallback is not a guess: it is the identical verified
+chain the model prompt would have received, rendered without AI phrasing.
+
+**Model list, measured not guessed**
+
+Fetched live from OpenRouter's own `/api/v1/models` endpoint on 2026-08-31,
+filtered to ids ending `:free`, rather than assumed from memory - OpenRouter's
+free lineup changes over time and a stale guess would fail silently at demo
+time. Re-check that endpoint before assuming any listed model still exists.
+
+**Validation**
+
+`shared/test_openrouter_client.py`: rotation-on-failure, the missing-key
+error message, and the response cache, all with `_call_model` monkeypatched
+(no network touched, matching the boundary `shared/test_ocr_clients.py`
+uses for Gemini OCR). `graph/tests/test_answer_writer.py` exercises both the
+template fallback and a fake model backend, checking the model is handed
+the verified chain rather than the raw question.
+
+*Status: accepted, validated by `shared/test_openrouter_client.py` and
+`graph/tests/test_answer_writer.py`.*
