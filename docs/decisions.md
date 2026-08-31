@@ -1861,3 +1861,52 @@ Greyfell Citadel...", both facts cited, phrased by a real OpenRouter model.
 *Status: accepted, validated by `graph/tests/test_disambiguate.py`,
 `graph/tests/test_router.py`, `graph/tests/test_answer_writer.py`, and a
 real live request through the rebuilt Docker container.*
+
+---
+
+## ADR-024 — Entity-disambiguation escalation moves off Gemini, onto OpenRouter
+
+**Problem**
+
+`graph/src/entity_resolution/disambiguate.py`'s `disambiguate` (ADR-019/
+ADR-023's unresolved-entity escalation) was still built on
+`shared.clients.gemini.GeminiPool` — a leftover from when it was ported
+across from the sister prototype, before ADR-020 gave this repo an
+OpenRouter client at all. By the time ADR-023 shipped, every other model
+call in the question path (`router._escalate_relation`, the answer writer)
+was already on `shared/clients/openrouter.py`; `disambiguate` was the one
+holdout still spending Gemini's free-tier quota — the same quota
+`extraction/src/ocr/` needs for the 17 scanned documents (ADR-007's ~20
+requests/day/model cap). A question that fails to resolve an entity and
+escalates now competes with OCR for the same daily allowance it has no
+reason to share.
+
+**Decision**
+
+`disambiguate` builds a `shared.clients.openrouter.OpenRouterPool` instead
+of a `GeminiPool` when no pool is injected. No behavioural change beyond
+the backend: same prompt, same "trust the model's answer only if it
+exact-matches a known name, otherwise treat it as NONE" rule ADR-011
+already applies to fuzzy matching.
+
+**Why**
+
+`gemini.py` is now OCR-only, and every other LLM call in this repo already
+went through `openrouter.py` — this was the one place the two rules
+disagreed with each other. Isolating OCR onto its own pool means a
+quota-hungry question-answering session (each unresolved entity is one
+escalation) can never crowd out an OCR run's quota, or the reverse.
+
+**Trade-offs**
+
+None measured — this is a quota-isolation fix, not a behavioural or
+capability change. `graph/tests/test_disambiguate.py` already injects a
+fake pool, so no test depended on the Gemini import.
+
+**Validation**
+
+`graph/tests/test_disambiguate.py` passes unchanged (fake pool injected,
+no network). Manual check: `graph/src/entity_resolution/disambiguate.py`
+no longer imports `shared.clients.gemini` anywhere.
+
+*Status: accepted.*

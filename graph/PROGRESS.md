@@ -4,6 +4,16 @@ See `AGENT.md` § Keep a progress log for the convention.
 
 ## 2026-08-31
 
+- **Entity-disambiguation escalation moved off Gemini, onto OpenRouter.**
+  `graph/src/entity_resolution/disambiguate.py`'s `disambiguate` was still
+  building a `GeminiPool` (a leftover from the sister-prototype port),
+  while the router's own relation escalation and the answer writer had
+  already moved to `OpenRouterPool`. Switched so OCR is the only thing
+  still spending Gemini's quota. No behavioural change — same prompt, same
+  exact-match-or-NONE trust rule. See `docs/decisions.md` ADR-024.
+
+## 2026-08-31 (earlier)
+
 - **Question router built**: `graph/src/query/router.py` + entity-mention
   resolution in `graph/src/entity_resolution/disambiguate.py`. Matches a
   question to a bounded traversal deterministically — exact-match start
