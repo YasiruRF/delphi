@@ -130,9 +130,11 @@ re-verified against this repo's own copy of the corpus (see
 (`graph/src/query/router.py`), the answer writer (`graph/src/answer/writer.py`),
 and a minimal UI (`ui/`) are built on top of that (ADR-019/ADR-020), and the
 whole thing is packaged for a one-double-click launch in Docker
-(`Dockerfile`, `docker-compose.yml`, `launcher/`, ADR-021) — **not yet
-verified against a real `docker build`**, since this dev environment has no
-Docker install either; verify on a Docker-equipped machine before the demo.
-See `docs/TODO.md` for what's still open (merging `extraction/`'s output
-into the graph, the AI-reading-assistant escalation path, and building the
-actual `Delphi.exe` on a Windows machine).
+(`Dockerfile`, `docker-compose.yml`, `launcher/`, ADR-021) —
+**verified against a real Docker build and a real live question** once
+Docker was installed the same day (see ADR-021/ADR-022; that run also
+caught and fixed a real crash bug in the OpenRouter client). See
+`docs/TODO.md` for what's still open (merging `extraction/`'s output into
+the graph, the AI-reading-assistant escalation path, and building the
+actual `Delphi.exe` on a Windows machine — still the one piece nothing here
+can verify).

@@ -16,11 +16,22 @@ whole-project milestones only.
   was actually built and run in this environment — confirmed it fails
   cleanly both with Docker absent and when run from the wrong folder, and
   that the frozen-binary `REPO_ROOT` fix (`sys.executable`, not `__file__`)
-  works for real, not just in theory. The Docker `up`/`build` step itself
-  could not be verified — no Docker install here — flagged, not assumed, in
-  `docs/TODO.md`. A real `Delphi.exe` needs one Windows-side PyInstaller
-  build (`launcher/build_windows_exe.bat`) — cannot be produced from this
-  Linux environment; see `docs/decisions.md` ADR-021.
+  works for real, not just in theory. A real `Delphi.exe` still needs one
+  Windows-side PyInstaller build (`launcher/build_windows_exe.bat`) — cannot
+  be produced from this Linux environment; see `docs/decisions.md` ADR-021.
+- **Docker installed and the whole thing verified for real, same day.**
+  Built the actual image, started the actual container, confirmed it
+  reports `healthy`, and posted real questions through the running service
+  — correct cited answer via a real OpenRouter model for a good question,
+  correct honest "unresolved entity" for a nonsense one. That live run
+  caught a real crash bug: `shared/clients/openrouter.py` didn't handle an
+  OpenRouter error-body response or a container-without-IPv6-route
+  `OSError` — both crashed the request with a raw 500 instead of degrading
+  to the template fallback ADR-020 already built. Fixed so any single-model
+  failure rotates to the next model instead of propagating; see ADR-022.
+  Lesson worth keeping: unit tests passing is not the same claim as "this
+  was run for real" — the two failures here only showed up under an actual
+  live request.
 - **Delphi answers a question end-to-end for the first time.** The question
   router, answer writer, and a minimal UI were built on top of the ported
   graph/traversal code above (`graph/PROGRESS.md` has the graph-team detail;

@@ -16,6 +16,7 @@ import pytest
 from shared.clients.openrouter import (
     AllModelsExhausted,
     OpenRouterPool,
+    _call_model,
     read_cached,
 )
 from shared.settings import get_settings
@@ -77,6 +78,74 @@ def test_all_models_exhausted_is_raised_when_every_model_fails(
         raise _unauthorized()
 
     monkeypatch.setattr("shared.clients.openrouter._call_model", always_fails)
+
+    pool = OpenRouterPool(models=("model-a", "model-b"))
+    with pytest.raises(AllModelsExhausted):
+        pool.generate(["hello"], use_cache=False)
+
+
+def test_call_model_raises_a_clear_error_on_an_error_payload(monkeypatch):
+    """MEASURED, live (2026-08-31): OpenRouter can return HTTP 200 with an
+    error body instead of a completion. Indexing straight into "choices"
+    raised a bare, uninformative KeyError that crashed a real request
+    instead of letting the pool try the next model."""
+
+    class _FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"error": {"code": 400, "message": "model not found"}}'
+
+    monkeypatch.setattr(
+        "shared.clients.openrouter.urllib.request.urlopen", lambda *a, **k: _FakeResponse()
+    )
+
+    with pytest.raises(RuntimeError, match="model not found"):
+        _call_model("some/model", "prompt", "key")
+
+
+def test_error_payload_rotates_to_the_next_model(isolated_cache, monkeypatch):
+    def fake_call(model: str, prompt: str, api_key: str) -> str:
+        if model == "model-a":
+            raise RuntimeError("OpenRouter error for model-a: model not found")
+        return f"answer from {model}"
+
+    monkeypatch.setattr("shared.clients.openrouter._call_model", fake_call)
+
+    pool = OpenRouterPool(models=("model-a", "model-b"))
+    text, model = pool.generate(["hello"], use_cache=False)
+    assert model == "model-b"
+
+
+def test_network_unreachable_rotates_rather_than_crashing(isolated_cache, monkeypatch):
+    """MEASURED, live: a container with no outbound route raises a bare
+    OSError here that with_retry does not classify as retryable text
+    ("Network is unreachable" has no "429"/"5xx"/"timeout" in it) and
+    re-raises unchanged - this must still rotate, not crash the caller."""
+
+    def fake_call(model: str, prompt: str, api_key: str) -> str:
+        if model == "model-a":
+            raise OSError("Network is unreachable")
+        return f"answer from {model}"
+
+    monkeypatch.setattr("shared.clients.openrouter._call_model", fake_call)
+
+    pool = OpenRouterPool(models=("model-a", "model-b"))
+    text, model = pool.generate(["hello"], use_cache=False)
+    assert model == "model-b"
+
+
+def test_network_unreachable_on_every_model_ends_in_all_models_exhausted(
+    isolated_cache, monkeypatch
+):
+    def always_unreachable(model: str, prompt: str, api_key: str) -> str:
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr("shared.clients.openrouter._call_model", always_unreachable)
 
     pool = OpenRouterPool(models=("model-a", "model-b"))
     with pytest.raises(AllModelsExhausted):

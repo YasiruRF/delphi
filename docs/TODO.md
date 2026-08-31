@@ -72,11 +72,19 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
       when run from the wrong folder. The Windows `Delphi.exe` needs one
       Windows-side build step (`launcher/build_windows_exe.bat`) instead —
       PyInstaller does not cross-compile, so it cannot be produced from this
-      project's Linux dev environment; see `launcher/README.md`. **Not yet
-      verified against a real `docker build`/`docker compose up`** — no
-      Docker install in this dev environment; verify on a machine that has
-      Docker before the demo.
-- [ ] `OPENROUTER_API_KEY` needs a real key in `.env` before the answer
+      project's Linux dev environment; see `launcher/README.md`.
+      **Verified for real, same day, once Docker was installed**: built the
+      actual image, started the actual container (reported `healthy`), and
+      posted a real question to it — correct answer, correctly cited, real
+      OpenRouter model, conflict correctly surfaced. That live run also
+      caught and fixed a real crash bug in `shared/clients/openrouter.py`
+      (ADR-022) that no unit test had exercised — worth remembering next
+      time something looks "done" after tests pass but before it's actually
+      been run.
+- [x] `OPENROUTER_API_KEY` needs a real key in `.env` before the answer
       writer's phrasing step can run for real — see `.env.example`. Without
       one, `write_answer` falls back to the deterministic template path
-      (ADR-020), which is what this repo runs on out of the box.
+      (ADR-020), which is what this repo runs on out of the box. Confirmed
+      working end to end 2026-08-31 with a real key, through the real Docker
+      container. Still a per-person setup step for anyone else running this
+      cold — `.env` is gitignored on purpose (never shared via the repo).

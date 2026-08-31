@@ -143,6 +143,18 @@ def _call_model(model: str, prompt: str, api_key: str) -> str:
     )
     with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_S) as response:
         payload = json.loads(response.read().decode("utf-8"))
+
+    # MEASURED, live: OpenRouter can return HTTP 200 with an error body
+    # instead of a completion (an invalid/retired model id, in particular) -
+    # indexing straight into "choices" then raises a bare KeyError with no
+    # indication of what actually went wrong, and that KeyError is not one
+    # of the exceptions generate() below (or graph/src/answer/writer.py's
+    # fallback) recognises as "try the next model" - it crashed a live
+    # request instead of degrading. Raise something informative and
+    # retryable-shaped instead.
+    if "choices" not in payload:
+        raise RuntimeError(f"OpenRouter error for {model}: {payload.get('error', payload)}")
+
     return (payload["choices"][0]["message"]["content"] or "").strip()
 
 
@@ -229,6 +241,25 @@ class OpenRouterPool:
                     last_error = error
                     continue
                 raise
+            except OSError as error:
+                # MEASURED, live: a container with no outbound route raises
+                # a bare `URLError("Network is unreachable")` here, which
+                # `with_retry` does not recognise as retryable (no "429"/
+                # "5xx"/"timeout" in the text) and re-raises unchanged - this
+                # branch is what stops that from crashing the whole call
+                # instead of trying the next model / eventually reporting
+                # AllModelsExhausted.
+                last_error = error
+                continue
+            except Exception as error:  # noqa: BLE001 - see module docstring
+                # Same reasoning as shared/clients/retry.py's own broad catch:
+                # "we would rather over-match than crash a demo". A malformed
+                # response from one model (the `_call_model` "choices" check
+                # above raises RuntimeError for this) must not take down a
+                # live request when four other models in the rotation might
+                # still work - try the next one rather than propagate.
+                last_error = error
+                continue
 
         raise AllModelsExhausted(
             f"{description}: all {len(self._models)} free OpenRouter models "

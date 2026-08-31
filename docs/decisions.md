@@ -1677,13 +1677,99 @@ confirms the `sys.executable`-based `REPO_ROOT` fix works for real: run from
 the project root it passes the `docker-compose.yml` check silently, and run
 from an unrelated folder it fails with the intended "run me from the
 project's root" message rather than silently doing the wrong thing.
-**Not verified**: an actual `docker build`/`docker compose up`, because
-Docker itself is not installed in this dev environment. This is recorded in
-`docs/TODO.md` rather than silently assumed working — the project's own
-standing rule. The Windows `.exe` inherits the same untested-Docker-step
-caveat and additionally cannot be built at all from here, per above.
+**Update, 2026-08-31, later the same day: verified for real.** Docker was
+installed on this machine and the caveat above was closed properly rather
+than left standing — `docker compose up -d --build` built and started the
+real container, `docker compose ps` reported it `healthy` via the
+Dockerfile's own healthcheck, and a real question posted to `/ask` returned
+the correct answer ("The Leaden Accord"), phrased by a real OpenRouter model
+(`minimax/minimax-m3:free`), citing exactly the right three source
+documents, with the Purge-of-Blackport conflict correctly surfaced — see
+ADR-022 for a real production bug this live run caught and the fix. The
+Windows `.exe` still cannot be built or verified from here; that caveat
+stands.
 
-*Status: accepted; the launcher's file-system logic is validated by
-`launcher/tests/test_launcher.py`. The Docker build itself needs
-verification on a Docker-equipped machine before the demo (see
-`docs/TODO.md`).*
+*Status: accepted and verified against a real Docker build, a real running
+container, and a real live OpenRouter request — not merely reasoned about.*
+
+---
+
+## ADR-022 — A phrasing-backend failure must degrade, never crash the request
+
+**Problem**
+
+The first real end-to-end test of the Docker build (ADR-021, verified the
+same day Docker was installed) surfaced two live failures the unit tests
+had not caught, both inside `shared/clients/openrouter.py`:
+
+1. `_call_model` indexed straight into `payload["choices"][0]` with no check
+   that `"choices"` was present. OpenRouter can return HTTP 200 with an
+   error body instead of a completion (an invalid/retired model id, in this
+   case), and that produced a bare `KeyError: 'choices'` with no indication
+   of what actually went wrong.
+2. `OpenRouterPool.generate` only caught `RetriesExhausted`,
+   `DailyQuotaExhausted`, and `urllib.error.HTTPError`. A container with no
+   IPv6 route (standard for Docker's default network) occasionally resolves
+   `openrouter.ai` to an IPv6 address first and gets a bare
+   `OSError(101, "Network is unreachable")` — text `with_retry`'s
+   `is_retryable` does not recognise (no "429"/"5xx"/"timeout" in it), so it
+   re-raises the raw `OSError` unchanged, which none of `generate`'s except
+   clauses caught either.
+
+Both exceptions propagated straight through `graph/src/answer/writer.py`'s
+`except RuntimeError:` fallback (neither is a `RuntimeError`) and crashed
+the live Flask request with a raw 500 — observed directly, twice, from a
+real browser session asking a real question, not from a unit test.
+
+**Decision**
+
+`_call_model` now checks for the response's own `"error"` key and raises an
+informative `RuntimeError` before ever indexing `"choices"`.
+`OpenRouterPool.generate` gained two more except clauses in its per-model
+loop: `OSError` (covers `URLError`, which is a subclass, and any other
+network-layer failure) and a final broad `except Exception` — matching
+`shared/clients/retry.py`'s own stated reasoning for this project
+("we would rather over-match than crash a demo"). Every single-model
+failure, whatever shape it takes, now rotates to the next model in the
+free-tier rotation rather than propagating; only if every model fails does
+`AllModelsExhausted` (a `RuntimeError`) reach the answer writer, which is
+exactly the case its existing template fallback (ADR-020) already handles.
+`graph/src/answer/writer.py` itself was not widened — its `except
+RuntimeError:` is a deliberate contract for "the phrasing backend is
+unavailable," and catching more broadly there would risk silently hiding an
+actual bug in the writer's own prompt-building code behind a fallback
+instead of surfacing it. The fix belongs at the layer that owns "a single
+network attempt can fail in an unpredictable shape" — the pool, not its
+caller.
+
+**Why the underlying network issue was not "fixed" at the Docker/OS level**
+
+Diagnosed live (see the transcript): IPv4 connectivity to OpenRouter's real
+IP address works, fast, every time it was tested directly; only an
+occasional IPv6-first DNS resolution attempt fails, immediately, because
+Docker's default bridge network has no IPv6 route at all — expected,
+standard behaviour, not a misconfiguration to correct. Disabling IPv6
+resolution entirely, or forcing IPv4-only lookups, would be a second,
+narrower fix for the same symptom the rotation fix already covers more
+generally (any transient failure on any model, for any reason, degrades
+instead of crashing) — added complexity for a problem already solved one
+layer up, so it was not built.
+
+**Validation**
+
+`shared/test_openrouter_client.py`: an error-payload response raises a clear
+`RuntimeError` naming the actual problem rather than a bare `KeyError`
+(`test_call_model_raises_a_clear_error_on_an_error_payload`); a mid-rotation
+`RuntimeError` from an error payload rotates to the next model rather than
+propagating (`test_error_payload_rotates_to_the_next_model`); a mid-rotation
+`OSError` does the same
+(`test_network_unreachable_rotates_rather_than_crashing`); and `OSError` on
+every model still ends in `AllModelsExhausted`, not a crash
+(`test_network_unreachable_on_every_model_ends_in_all_models_exhausted`).
+Then, live: rebuilt the Docker image with the fix and re-ran the same
+question through the real container — a real OpenRouter model produced the
+correct, cited answer, and a repeat of the not-found question still
+produced its honest message, both through the actual running service.
+
+*Status: accepted, validated by `shared/test_openrouter_client.py` and by a
+real live request through the rebuilt Docker container.*
