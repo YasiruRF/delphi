@@ -16,7 +16,7 @@ process lifetime (`get_graph`) - Architecture.md SS3.6 already measured that
 
 from __future__ import annotations
 
-from flask import Flask, render_template, request
+from flask import Flask, jsonify, render_template, request
 
 from graph.src.answer.writer import AnswerResult, write_answer
 from graph.src.graph_store.build import build_graph
@@ -75,6 +75,60 @@ def ask():
     return render_template(
         "index.html", examples=EXAMPLE_QUESTIONS, result=result, question=question
     )
+
+
+#: vis-network's built-in node coloring reads a "group" string per node -
+#: these keys match Node.entity_type exactly (graph/src/graph_store/schema.py's
+#: own comment: "character | faction | location | creature | conflict |
+#: artifact | None"), plus "unknown" for the ~third of nodes that are
+#: edge-only (mentioned as a link target, no wiki page of their own).
+ENTITY_TYPE_COLORS = {
+    "character": "#7a3b2e",
+    "faction": "#3c6e47",
+    "location": "#3b5a7a",
+    "creature": "#a85b1f",
+    "conflict": "#6a4c93",
+    "artifact": "#2f7a6e",
+    "unknown": "#8a8172",
+}
+
+
+@app.route("/graph")
+def graph_view():
+    return render_template("graph.html", colors=ENTITY_TYPE_COLORS)
+
+
+@app.route("/graph/data")
+def graph_data():
+    """The whole graph, as vis-network's node/edge JSON shape.
+
+    Owned entirely by the UI, not graph_store - serialising for one
+    particular JS visualisation library is a rendering concern, not a graph
+    concern (ui/README.md's own stated boundary).
+    """
+    g = get_graph()
+    nodes = [
+        {
+            "id": node.key,
+            "label": node.name,
+            "group": node.entity_type or "unknown",
+            "title": node.name
+            + (f" ({node.entity_type})" if node.entity_type else "")
+            + (f"\n{node.page}" if node.page else "\n(no wiki page of its own - mentioned as a link target)"),
+        }
+        for node in g.nodes.values()
+    ]
+    edges = [
+        {
+            "from": edge.source,
+            "to": edge.target,
+            "label": edge.relation,
+            "title": f"{edge.document} - {edge.field_name} (row {edge.row}): {edge.raw}",
+            "dashes": edge.assertion != "asserts",
+        }
+        for edge in g.edges
+    ]
+    return jsonify({"nodes": nodes, "edges": edges, "node_count": len(nodes), "edge_count": len(edges)})
 
 
 def main() -> None:

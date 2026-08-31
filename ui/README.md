@@ -14,6 +14,12 @@ sits on top of.
   AI-phrased or templated (and by which model), the full per-hop evidence
   trail, and any same-tier conflict found along the way - never just the
   final sentence, per `docs/TODO.md`'s own requirement for this piece.
+- `/graph` (`templates/graph.html`) - a force-directed view of the whole
+  built graph (vis-network, via CDN - no new Python dependency), colored by
+  `Node.entity_type`, edges labeled by relation and hoverable for their
+  source citation. `/graph/data` is the JSON endpoint it fetches from -
+  serialising the graph for this one visualisation library is a rendering
+  concern owned here, not something `graph_store` needs to know about.
 
 ## What it does not own
 
@@ -28,7 +34,8 @@ pip install -r ui/requirements.txt -r extraction/requirements.txt -r graph/requi
 python -m ui.app
 ```
 
-Then open `http://localhost:8000`. No `OPENROUTER_API_KEY` is required -
+Then open `http://localhost:8000`, or `http://localhost:8000/graph` to see
+the graph itself rather than ask it a question. No `OPENROUTER_API_KEY` is required -
 without one, answers fall back to a deterministic templated sentence built
 from the same verified evidence (`graph/src/answer/writer.py`'s
 `phrasing: "template"` path), which is what this dev environment runs on by

@@ -7,6 +7,20 @@ whole-project milestones only.
 
 ## 2026-08-31
 
+- **Graph visualiser added: `/graph`.** A force-directed view of the whole
+  built graph (vis-network via CDN, no new Python dependency), colored by
+  entity type, edges labeled and hoverable for their source citation. New
+  `/graph/data` JSON endpoint (`ui/app.py`) - serialisation for this one
+  library is a UI-owned rendering concern, not something `graph_store` needs
+  to know about. Verified live: 117 nodes / 267 edges match the built graph
+  exactly, no dangling edges (`ui/tests/test_app.py`); DOM-inspected via
+  headless Chrome to confirm vis-network actually draws a correctly-sized
+  canvas from the fetched data (a one-shot `--screenshot` capture kept
+  firing before the page's own async fetch completed - a Chromium headless
+  quirk, not a bug in the page, so this was verified by dumping the
+  rendered DOM instead; also set the physics simulation to freeze once
+  stable, which incidentally fixes that same timing issue for anyone
+  screenshotting it later, and reads better besides).
 - **Docker packaging + one-double-click launcher.** `Dockerfile` /
   `docker-compose.yml` / `.dockerignore` at the repo root package the whole
   app (all three requirements files, one image, since `ui/app.py` already

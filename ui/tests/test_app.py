@@ -76,3 +76,31 @@ def test_an_empty_question_does_not_crash(client):
     response = client.post("/ask", data={"question": ""})
     assert response.status_code == 200
     assert b"<form" in response.data
+
+
+def test_graph_page_loads(client):
+    response = client.get("/graph")
+    assert response.status_code == 200
+    assert b"vis-network" in response.data
+    assert b"character" in response.data  # the legend
+
+
+def test_graph_data_matches_the_built_graph(client):
+    response = client.get("/graph/data")
+    assert response.status_code == 200
+    payload = response.get_json()
+
+    assert payload["node_count"] == 117
+    assert payload["edge_count"] == 267
+    assert len(payload["nodes"]) == payload["node_count"]
+    assert len(payload["edges"]) == payload["edge_count"]
+
+    node = payload["nodes"][0]
+    assert {"id", "label", "group", "title"} <= node.keys()
+
+    edge = payload["edges"][0]
+    assert {"from", "to", "label", "title", "dashes"} <= edge.keys()
+    # Every edge must reference nodes that are actually in the node set -
+    # a dangling edge would silently break the visualisation.
+    node_ids = {n["id"] for n in payload["nodes"]}
+    assert all(e["from"] in node_ids and e["to"] in node_ids for e in payload["edges"])
