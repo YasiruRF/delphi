@@ -10,24 +10,28 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
       until this is done. `eval/completeness.py` already gives an independent
       *recall* check (0 defects, corpus-wide) — human review is for
       *precision* and for the semantic disputes it can't automate.
-- [ ] Build `graph/src/query/` beyond `traverse.py` — the question router
+- [x] Build `graph/src/query/` beyond `traverse.py` — the question router
       (match a question to a known shape; escalate only the unmatched
       remainder to a model, counted) and the type-word tie-break
-      (`Architecture.md` §4.4). `1b_007`-shaped questions need the tie-break;
-      any question whose starting entity is misspelled needs the
-      disambiguation escalation in `graph/src/entity_resolution/`.
-- [ ] Build `graph/src/answer/` — turns an already-verified,
+      (`Architecture.md` §4.4). Done 2026-08-31: `graph/src/query/router.py`,
+      escalation via `graph/src/entity_resolution/disambiguate.py` for a
+      misspelled/unmatched entity. See ADR-019.
+- [x] Build `graph/src/answer/` — turns an already-verified,
       already-conflict-checked fact chain into a cited sentence. Must surface
       a `graph/src/trust/conflicts.py` finding rather than silently pick a
-      side (`Architecture.md` §4.5).
+      side (`Architecture.md` §4.5). Done 2026-08-31: `graph/src/answer/writer.py`,
+      phrasing via OpenRouter (`shared/clients/openrouter.py`) with a
+      deterministic template fallback. See ADR-020.
 - [ ] Build the AI-reading-assistant escalation path
       (`extraction/src/extractor/`, Architecture.md §3.3/§4.3): a genuine gap
       neither the wiki nor the two deterministic extractors
       (`claims.py`/`conflicts.py`) cover. Run once, ahead of the demo,
-      cached — never live during an answer.
-- [ ] Build `src/ui/` or equivalent — not started. Must show the evidence
+      cached — never live during an answer. Extraction team's own item — not
+      touched by the router/answer-writer/UI work above.
+- [x] Build `src/ui/` or equivalent — not started. Must show the evidence
       path for every hop and any same-tier conflict found along the way, not
-      just the final answer.
+      just the final answer. Done 2026-08-31: `ui/` (Flask, one form + one
+      result panel), see `ui/README.md`.
 - [ ] Rotate all API keys before exporting chat logs — logs are a mandatory
       deliverable judges read.
 - [ ] Export AI chat logs to `ai_usage/` as work happens, not at the end.
@@ -49,9 +53,21 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
 
 ## Assign
 
-- [ ] Owner for the question router + answer writer (`graph/src/query/`,
-      `graph/src/answer/`)
+- [x] Owner for the question router + answer writer (`graph/src/query/`,
+      `graph/src/answer/`) — built 2026-08-31.
 - [ ] Owner for the AI-reading-assistant escalation path
       (`extraction/src/extractor/`)
-- [ ] Owner for the UI
+- [x] Owner for the UI — built 2026-08-31 (`ui/`).
 - [ ] Two verifiers for the answer key
+
+## Next up
+
+- [ ] Docker + a desktop launcher for `ui/app.py`, once the router/writer/UI
+      above are demo-ready — deliberately not started alongside them
+      (nothing to package until they existed). Combine
+      `extraction/requirements.txt`, `graph/requirements.txt`, and
+      `ui/requirements.txt` in the image.
+- [ ] `OPENROUTER_API_KEY` needs a real key in `.env` before the answer
+      writer's phrasing step can run for real — see `.env.example`. Without
+      one, `write_answer` falls back to the deterministic template path
+      (ADR-020), which is what this repo runs on out of the box.

@@ -5,9 +5,9 @@ material that we cannot fix from our side. Kept current as we find things.
 
 > **Provenance note, added 2026-08-31.** Ported alongside the code and the
 > rest of `docs/` from a sister prototype measured against this same corpus
-> (see `docs/decisions.md` ADR-017). Add a "System limitations" entry here for
-> the query layer and UI once they exist and their own limits are measured -
-> both are still unbuilt (`docs/TODO.md`).
+> (see `docs/decisions.md` ADR-017). The query layer and UI section below was
+> added the same day, once `graph/src/query/router.py`,
+> `graph/src/answer/writer.py`, and `ui/` existed to measure.
 
 ---
 
@@ -63,6 +63,46 @@ We judged this the safer error: treating two genuinely different documents as
 one hides a competing claim from the conflict resolver, whereas treating one
 document as two slightly over-weights it. Worth re-checking once the OCR text
 can be compared against the digital twin.
+
+### The graph only holds `wiki/` evidence today
+
+`graph/src/graph_store/build.py`'s `build_graph` filters ingestion to
+`unit.collection == "wiki"`; whatever `extraction/` eventually writes to
+`data/facts/` is not merged into the graph yet. Consequence: the question
+router (`graph/src/query/router.py`) and `graph/src/trust/authority.py`'s
+cross-tier ranking can only ever operate on facts the wiki tables state -
+`graph/src/trust/conflicts.py`'s same-tier check still works fully, because
+its one measured conflict is `wiki/` vs. `wiki/`, but a dated-attribute
+conflict `extraction/src/extractor/claims.py` finds in the codex/chronicles/
+ephemera never reaches a traversal or an answer today. Not a silent gap -
+router/writer code and ADR-019 both say so - but worth stating here plainly:
+answers are only as complete as the wiki corpus, until extraction output is
+merged into the graph (a separate, larger piece of work, not started).
+
+### The question router's relation vocabulary is exactly `config/relations.yaml`'s own words
+
+`graph/src/query/router.py` cues a relation only when the question contains
+one of that relation's field names, its own name, or its inverse's name (plus
+a small, explicit suffix-stripper and one irregular-verb pair - "win"/"won" -
+added after being measured missing; see ADR-019). A question using a
+paraphrase the corpus's own vocabulary never uses - "dominion" for
+`ruled_by`, say - will under-resolve: the router still answers, but only as
+far as the relations it could actually cue, which may stop one hop short of
+what a human reader would infer. This is a deliberate trade (extending the
+cue list without a measured gap would risk exactly the false-positive
+collisions ADR-019's "Winter Reckoning" check exists to avoid), not an
+oversight - and it means the router will get some paraphrased dev/hidden
+questions honestly wrong (returns a shorter, correct-as-far-as-it-goes chain)
+rather than fabricating the missing hop.
+
+### The answer writer's model phrasing needs an `OPENROUTER_API_KEY`
+
+Without one (this dev environment has none - see `.env.example`),
+`graph/src/answer/writer.py` falls back to a deterministic templated
+sentence built from the identical verified chain the model prompt would
+have received (`AnswerResult.phrasing == "template"`) - correct and
+citable, just less fluent prose. The UI shows which path produced an
+answer. Not a defect to fix; a documented degradation path, per ADR-020.
 
 ### Index build is slow on a fresh Voyage account
 

@@ -28,7 +28,10 @@ shared/              the Fact contract both teams build against, plus small cros
                      normalisation, negation-construction matching) — see each file's
                      own header for why it's here instead of inside one team's folder
 extraction/          Team 1 — ingestion, OCR, deterministic prose extraction (raw docs -> Facts)
-graph/               Team 2 — wiki parsing, graph storage, trust/conflicts, traversal (Facts -> answers)
+graph/               Team 2 — wiki parsing, graph storage, trust/conflicts, traversal, the
+                     question router, and the answer writer (Facts -> a cited answer)
+ui/                  the demo surface — one form, one result panel, over graph/'s router
+                     and answer writer; see ui/README.md
 eval/                deterministic scoring harness, answer key, corpus-shape probes,
                      the vector-RAG baseline this design is measured against
 data/                where the two teams' work meets
@@ -85,6 +88,17 @@ python -m graph.src.graph_store.build        # 117 entities, 267 edges, 15 relat
 python -m eval.completeness                  # 0 recall defects across the 9 scoreable dev questions
 ```
 
+Ask a real question, with a UI, once the graph/answer setup above is installed:
+
+```
+pip install -r ui/requirements.txt
+python -m ui.app        # http://localhost:8000
+```
+
+No `OPENROUTER_API_KEY` required to try it — without one, answers fall back
+to a deterministic templated sentence built from the same verified evidence
+(see `docs/decisions.md` ADR-020, `ui/README.md`).
+
 `data/samples/` has a small, hand-verified example (traced by hand against
 the real archive, including the one measured same-tier conflict) of what a
 correct `Fact` file looks like — both teams can build against it before the
@@ -95,6 +109,9 @@ other team's pipeline exists.
 Ingestion, OCR, wiki parsing, the graph store, cross-tier and same-tier
 conflict detection, and traversal are ported from a sister prototype and
 re-verified against this repo's own copy of the corpus (see
-`docs/decisions.md` ADR-017/ADR-018). The question router (`graph/src/query/`
-beyond `traverse.py`) and the answer writer (`graph/src/answer/`) are not yet
-built — see `docs/TODO.md` for the current sprint.
+`docs/decisions.md` ADR-017/ADR-018). The question router
+(`graph/src/query/router.py`), the answer writer (`graph/src/answer/writer.py`),
+and a minimal UI (`ui/`) are now built on top of that — see ADR-019/ADR-020
+and `docs/TODO.md` for what's still open (merging `extraction/`'s output into
+the graph, the AI-reading-assistant escalation path, and Docker/desktop
+packaging for `ui/`).

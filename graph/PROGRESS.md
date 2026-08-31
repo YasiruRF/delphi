@@ -2,6 +2,35 @@
 
 See `AGENT.md` § Keep a progress log for the convention.
 
+## 2026-08-31
+
+- **Question router built**: `graph/src/query/router.py` + entity-mention
+  resolution in `graph/src/entity_resolution/disambiguate.py`. Matches a
+  question to a bounded traversal deterministically — exact-match start
+  entity, relation cues derived from `config/relations.yaml`, escalates to a
+  model only when nothing matches (counted). Reuses `traverse.find_paths`
+  and `trust.conflicts.find_relational_conflicts` as-is rather than
+  reimplementing either. Two real bugs found and fixed while validating
+  against the live corpus (a sibling-hub double-back, and "longest chain"
+  silently preferring a bogus extra hop over the correct shorter answer) —
+  see `docs/decisions.md` ADR-019. Reproduces `Architecture.md` §5's worked
+  example exactly and `eval/answer_key.json`'s documented 14-answer `any_of`
+  case for 1b_006 exactly. `graph/tests/test_router.py`, 15 tests.
+- **Answer writer built**: `graph/src/answer/writer.py`. Phrases an
+  already-verified, already-conflict-checked chain via OpenRouter
+  (new `shared/clients/openrouter.py`, mirroring `gemini.py`'s
+  rotation-plus-cache shape), falling back to a deterministic templated
+  sentence — built from the identical verified chain — when no key is
+  available or the rotation is exhausted. See ADR-020.
+  `graph/tests/test_answer_writer.py`, 6 tests.
+- **Known gap, recorded rather than hidden**: `build_graph` still only
+  ingests `wiki/` evidence, so the router only ever answers from what the
+  wiki tables state — `authority.py`'s cross-tier ranking has nothing from
+  `extraction/` to arbitrate yet. See `docs/limitations.md`.
+- Unblocks: the UI (`ui/`, built the same day on top of this) and a real
+  end-to-end demo. Still open: merging `extraction/`'s output into the
+  graph, and the AI-reading-assistant escalation path (extraction team's).
+
 ## 2026-08-30
 
 - Folder scaffolded: `src/wiki_parser/`, `src/entity_resolution/`,

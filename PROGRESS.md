@@ -7,6 +7,28 @@ whole-project milestones only.
 
 ## 2026-08-31
 
+- **Delphi answers a question end-to-end for the first time.** The question
+  router, answer writer, and a minimal UI were built on top of the ported
+  graph/traversal code above (`graph/PROGRESS.md` has the graph-team detail;
+  this is the whole-project milestone: `Ashen_Era_Archive/` → built graph →
+  a question typed into `ui/` → a cited, evidence-trailed answer, with any
+  same-tier conflict surfaced rather than hidden). Verified live against
+  `Architecture.md` §5's own worked example. See `docs/decisions.md`
+  ADR-019/ADR-020.
+- **New cross-team piece: `shared/clients/openrouter.py`.**
+  `OPENROUTER_API_KEY` was already read by `shared/settings.py` with nothing
+  consuming it; the answer writer's phrasing step now uses it (Gemini stays
+  the OCR client, untouched). `.env.example` added at the repo root
+  documenting every key this project reads and which team's work needs it.
+- **New folder: `ui/`**, following the `extraction/`/`graph/` ownership
+  convention (own `README.md`, own `requirements.txt`, own `tests/`) — a
+  Flask demo surface, not an application; routing/phrasing logic stays in
+  `graph/`.
+- Still not started: merging `extraction/`'s output into the graph (the
+  router currently only ever sees `wiki/` evidence — `docs/limitations.md`),
+  the AI-reading-assistant escalation path, and Docker/desktop packaging for
+  `ui/` (`docs/TODO.md` "Next up" — deliberately deferred until there was
+  something real to package).
 - **Architecture pivot, measured rather than preferential** (see
   `docs/decisions.md` ADR-017): adopted a sister prototype's deterministic
   design wholesale, in place of this repo's original graph-database +
