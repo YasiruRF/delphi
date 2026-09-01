@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 
 from extraction.src.extractor.prose import DEFAULT_MAX_PARAGRAPHS_PER_BATCH, run_all
@@ -27,26 +28,36 @@ FACTS_DIR = PROJECT_ROOT / "data" / "facts"
 
 
 def facts_path(canonical_doc_id: str) -> Path:
-    """`data/facts/<archive-folder>__<name>.jsonl` for one canonical document."""
+    """`data/facts/<archive-folder>__<name>.jsonl` for one canonical document.
+
+    `chronicles/`'s and `codex/`'s canonical ids never carry an extension
+    (deduplicated collections - see `extraction/src/parsers/dedup.py`), but
+    `ephemera/`'s do, because same-stem files there are genuinely different
+    documents rather than format variants of one work. Stripping the
+    extension with `.stem` collapsed those pairs onto one output filename -
+    e.g. both `ephemera/auction_catalogue_concerning_morwenna_vosgard.pdf`
+    and its unrelated `.txt` sibling wrote
+    `ephemera__auction_catalogue_concerning_morwenna_vosgard.jsonl`, and
+    `write_facts`'s truncating write silently dropped whichever ran first.
+    Keeping the extension (dot swapped for underscore, so it stays a valid
+    filename) keeps every canonical document's output distinct.
+    """
     collection, _, name = canonical_doc_id.partition("/")
-    stem = Path(name).stem
+    stem = name.replace(".", "_")
     return FACTS_DIR / f"{collection}__{stem}.jsonl"
 
 
-def already_done_docs() -> frozenset[str]:
-    """canonical_doc_ids with existing output, recovered from filenames.
+def already_done_docs(doc_ids: Iterable[str]) -> frozenset[str]:
+    """Of `doc_ids`, the ones `facts_path()` already has output for.
 
-    Inverts `facts_path`: `codex__the_annals_of_the_ashen_era.jsonl` ->
-    `codex/the_annals_of_the_ashen_era`. Good enough to skip re-spending
-    quota on a resumed run; `--force` bypasses this entirely.
+    Checks the filesystem directly rather than inverting `facts_path` from
+    existing filenames - an inversion cannot tell "ephemera/decree.docx"
+    apart from an unrelated "ephemera/decree.txt" once the extension is
+    baked into the filename, so it needs the real candidate ids anyway.
+    Good enough to skip re-spending quota on a resumed run; `--force`
+    bypasses this entirely.
     """
-    done = set()
-    if not FACTS_DIR.is_dir():
-        return frozenset()
-    for path in FACTS_DIR.glob("*__*.jsonl"):
-        collection, _, stem = path.stem.partition("__")
-        done.add(f"{collection}/{stem}")
-    return frozenset(done)
+    return frozenset(doc_id for doc_id in doc_ids if facts_path(doc_id).is_file())
 
 
 def main() -> int:
@@ -75,7 +86,8 @@ def main() -> int:
     print("Ingesting corpus evidence (cached)...")
     evidence = ingest_cached().evidence
 
-    skip = frozenset() if args.force else already_done_docs()
+    doc_ids = {unit.canonical_doc_id for unit in evidence}
+    skip = frozenset() if args.force else already_done_docs(doc_ids)
     if skip and not args.doc:
         print(f"{len(skip)} document(s) already have output - skipping (use --force to redo).\n")
 
