@@ -79,6 +79,20 @@ def main() -> int:
     if skip and not args.doc:
         print(f"{len(skip)} document(s) already have output - skipping (use --force to redo).\n")
 
+    def _persist(doc_id: str, facts: list) -> None:
+        # Written the moment this document's last batch finishes, not
+        # batched up for one write at the very end of the whole run - a
+        # ~90-document run holding everything in memory until the last
+        # document completes would lose every already-completed
+        # document's real, spent-quota work if interrupted partway
+        # through (found by actually running this, not reasoned about).
+        if not facts:
+            print(f"  {doc_id}: 0 fact(s) (nothing to write)")
+            return
+        path = facts_path(doc_id)
+        write_facts(facts, path)
+        print(f"  {doc_id}: {len(facts)} fact(s) -> {path.relative_to(PROJECT_ROOT)}")
+
     facts_by_doc = run_all(
         evidence,
         known_entities,
@@ -86,18 +100,12 @@ def main() -> int:
         max_paragraphs_per_batch=args.max_paragraphs_per_batch,
         only_doc=args.doc,
         skip_docs=skip,
+        on_document_done=_persist,
     )
 
-    total_facts = 0
-    for doc_id, facts in sorted(facts_by_doc.items()):
-        if not facts:
-            continue
-        path = facts_path(doc_id)
-        write_facts(facts, path)
-        total_facts += len(facts)
-        print(f"  {doc_id}: {len(facts)} fact(s) -> {path.relative_to(PROJECT_ROOT)}")
-
-    print(f"\n{total_facts} fact(s) written across {len(facts_by_doc)} document(s).")
+    total_facts = sum(len(f) for f in facts_by_doc.values())
+    done_docs = sum(1 for f in facts_by_doc.values() if f)
+    print(f"\n{total_facts} fact(s) written across {done_docs} document(s).")
     return 0
 
 

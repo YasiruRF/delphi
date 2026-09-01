@@ -246,6 +246,29 @@ def test_run_all_stops_cleanly_when_every_model_is_exhausted():
     assert facts_by_doc == {}
 
 
+def test_run_all_calls_on_document_done_once_per_document_not_per_batch():
+    units = [
+        _unit("Ederon Fellgard reported to the Iron-Ring Cartel.", doc_id="chronicles/a", index=0),
+        _unit("Ederon Fellgard reported to the Iron-Ring Cartel.", doc_id="chronicles/a", index=1),
+        _unit("Ederon Fellgard reported to the Iron-Ring Cartel.", doc_id="chronicles/b", index=0),
+    ]
+    line = (
+        '{"paragraph_id": "P1", "subject": "Ederon Fellgard", "relation": "member_of", '
+        '"object": "The Iron-Ring Cartel", "excerpt": "Ederon Fellgard reported to the '
+        'Iron-Ring Cartel."}'
+    )
+    calls: list[tuple[str, int]] = []
+    run_all(
+        units, KNOWN_ENTITIES, RELATIONS,
+        max_paragraphs_per_batch=1,  # forces 2 batches for "a"'s 2 candidates
+        pool=_FakePool(line),
+        on_document_done=lambda doc_id, facts: calls.append((doc_id, len(facts))),
+    )
+    # "a" gets one call with both its batches' facts already combined, not
+    # two separate calls - the whole point is per-document persistence.
+    assert calls == [("chronicles/a", 2), ("chronicles/b", 1)]
+
+
 def test_run_all_skips_docs_already_done():
     units = [
         _unit("Ederon Fellgard reported to the Iron-Ring Cartel.", doc_id="chronicles/a"),

@@ -62,6 +62,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from extraction.src.parsers.pipeline import EvidenceUnit
@@ -337,6 +338,7 @@ def run_all(
     pool: object | None = None,
     only_doc: str | None = None,
     skip_docs: frozenset[str] = frozenset(),
+    on_document_done: Callable[[str, list[Fact]], None] | None = None,
 ) -> dict[str, list[Fact]]:
     """Prefilter, batch, and extract over the whole corpus (or one document).
 
@@ -344,6 +346,16 @@ def run_all(
     quota on documents `data/facts/` already has output for (the runner
     script, `run_extraction.py`, is what actually checks the filesystem
     for that - this function just needs the resulting set of doc ids).
+
+    `on_document_done`, if given, is called once a document's *last* batch
+    completes (`build_batches` keeps one document's batches contiguous, so
+    this is detectable without a second pass). This is what lets the
+    runner script persist `data/facts/` incrementally, per document,
+    rather than only at the very end - a real gap found by actually
+    running this against the full corpus (docs/decisions.md ADR-026): a
+    run covering ~90 documents holding everything in memory until the last
+    one finishes would lose every already-completed document's real,
+    spent-quota work if the process were interrupted partway through.
 
     Stops (rather than repeating the same failure on every remaining
     batch) if every model's quota is exhausted mid-run - already-collected
@@ -379,5 +391,12 @@ def run_all(
             )
             break
         facts_by_doc.setdefault(batch.canonical_doc_id, []).extend(facts)
+
+        is_last_batch_for_doc = (
+            index == len(batches)
+            or batches[index].canonical_doc_id != batch.canonical_doc_id
+        )
+        if is_last_batch_for_doc and on_document_done is not None:
+            on_document_done(batch.canonical_doc_id, facts_by_doc[batch.canonical_doc_id])
 
     return facts_by_doc
