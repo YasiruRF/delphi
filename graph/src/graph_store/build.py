@@ -20,6 +20,7 @@ Three rules this module exists to enforce, each of them a measured finding:
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,12 +29,23 @@ import yaml
 
 from graph.src.wiki_parser.cells import Reference, parse_cell
 from graph.src.wiki_parser.entities import canonical_key, display_name
+from graph.src.graph_store.facts import fact_to_edge
 from graph.src.graph_store.schema import Edge, Graph, Node
 from extraction.src.parsers.metadata import discover
 from extraction.src.parsers.pipeline import IngestionResult, ingest
+from shared.fact_schema import read_facts
 from shared.settings import PROJECT_ROOT, get_settings
 
+_LOGGER = logging.getLogger(__name__)
+
 RELATIONS_PATH = PROJECT_ROOT / "config" / "relations.yaml"
+
+#: extraction/'s output (docs/decisions.md ADR-026). Merged into the same
+#: graph the wiki tables build - "one graph, not two" (2026-08-30 design
+#: decision) - as an additive pass so the wiki-only path above is
+#: unaffected. Empty/absent by default until `run_extraction.py` has run,
+#: so build_graph() behaves exactly as before on a fresh checkout.
+DEFAULT_FACTS_DIR = PROJECT_ROOT / "data" / "facts"
 
 #: A markdown table row: `| field | value |`.
 _ROW_RE = re.compile(r"^\|\s*(?P<field>[^|]+?)\s*\|\s*(?P<value>.*?)\s*\|\s*$")
@@ -146,15 +158,23 @@ def _has_table(text: str) -> bool:
 def build_graph(
     result: IngestionResult | None = None,
     relations: RelationMap | None = None,
+    facts_dir: Path | None = DEFAULT_FACTS_DIR,
 ) -> Graph:
-    """Construct the graph from ingested wiki evidence.
+    """Construct the graph from ingested wiki evidence, plus extraction/'s
+    facts once they exist.
 
     Args:
         result: Ingestion output. Ingested fresh (from cache) when omitted.
         relations: Field-to-relation map. Loaded from config when omitted.
+        facts_dir: Directory of `Fact` JSONL files to merge in after the
+            wiki pass (`shared.fact_schema.read_facts`, converted via
+            `graph.src.graph_store.facts.fact_to_edge`). Defaults to
+            `data/facts/`; pass `None` to build wiki-only, same as before
+            this parameter existed.
 
     Returns:
-        A `Graph` whose every edge carries the row it was read from.
+        A `Graph` whose every edge carries the row (or, for a merged
+        `Fact`, the field/locator) it was read from.
     """
     result = result or ingest()
     relations = relations or load_relation_map()
@@ -256,7 +276,47 @@ def build_graph(
                 )
 
     graph.unmapped_fields = unmapped
+
+    if facts_dir is not None and Path(facts_dir).is_dir():
+        _merge_facts(graph, Path(facts_dir), types)
+
     return graph
+
+
+def _merge_facts(graph: Graph, facts_dir: Path, types: dict[str, str]) -> None:
+    """Additive pass: `data/facts/*.jsonl` -> more `Edge`s on the same graph.
+
+    Resolution reuses the graph's own keyspace as built so far (every wiki
+    node, page-backed and edge-only alike) - a `Fact` naming something
+    outside it produces no edge, never a fabricated node (ADR-011,
+    `graph/src/graph_store/facts.py`'s own docstring).
+    """
+    graph_names = {key: node.name for key, node in graph.nodes.items()}
+    merged = 0
+    skipped = 0
+
+    for path in sorted(facts_dir.glob("*.jsonl")):
+        for fact in read_facts(path):
+            edge = fact_to_edge(fact, graph_names)
+            if edge is None:
+                skipped += 1
+                continue
+            graph.add_node(
+                Node(key=edge.source, name=fact.subject, entity_type=types.get(edge.source))
+            )
+            graph.add_node(
+                Node(key=edge.target, name=fact.object, entity_type=types.get(edge.target))
+            )
+            graph.add_edge(edge)
+            merged += 1
+            graph_names.setdefault(edge.source, fact.subject)
+            graph_names.setdefault(edge.target, fact.object)
+
+    if merged or skipped:
+        _LOGGER.info(
+            "Merged %d fact(s) from %s into the graph, skipped %d",
+            merged, facts_dir, skipped,
+        )
 
 
 def _resolve_unlinked(cell, known: dict[str, str]) -> tuple[Reference, ...]:

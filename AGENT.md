@@ -76,7 +76,9 @@ full explanation:
 - `graph/` — wiki parsing, embeddings, graph database, querying (`Fact`s -> answers).
 - `shared/fact_schema.md` / `shared/fact_schema.py` — the `Fact` contract
   both teams build against. Changing it is a joint decision, not a one-team one.
-- `data/facts/` — where extraction writes and graph reads, at runtime (git-ignored).
+- `data/facts/` — where extraction writes and graph reads. The `.jsonl` output
+  itself is committed on purpose (ADR-026), same reasoning as `ocr_cache/` —
+  reproducibility for a judge with no `OPENROUTER_API_KEY`.
 - `data/samples/` — small, hand-verified `Fact` fixtures, committed on purpose.
 
 Each team's own `README.md` (`extraction/README.md`, `graph/README.md`) states

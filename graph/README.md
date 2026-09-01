@@ -43,13 +43,31 @@ query-planning database underneath.
   the first found (`docs/failures.md` F-019: two equal-length routes can
   carry different evidence, and a `seen`-set that discards alternates can
   silently drop the one route carrying the contested claim's actual source).
+- **`src/query/router.py`** — the Question Router: matches a question to a
+  known shape by cue words (never word order), escalating an unmatched
+  entity or relation to a model, counted, never asked to walk the graph
+  itself (ADR-019). Falls back to a `profile` of every fact touching an
+  entity when no relation is named at all (ADR-023).
+- **`src/answer/writer.py`** — the Answer Writer: turns an already-verified,
+  already-conflict-checked fact chain into a cited sentence via OpenRouter,
+  falling back to a deterministic template with no key (ADR-020).
+- **`src/entity_resolution/disambiguate.py`** — exact-match entity mention
+  resolution (`shared.entities.find_known_mentions`, ADR-011) plus the
+  model escalation for a mention nothing matches, trusted only on an exact
+  match back against a known name (ADR-019).
+- **`src/graph_store/facts.py`** — converts `extraction/`'s `Fact`s
+  (`data/facts/*.jsonl`) into `Edge`s, merged into the same graph the wiki
+  pass builds (`build_graph()`'s additive facts pass, ADR-026). A `Fact`
+  naming something outside the graph's own keyspace produces no edge,
+  never a fabricated node.
 
 ## What this does NOT own
 
-- OCR, PDF/DOCX parsing, or deterministic/AI prose fact-extraction from
-  `chronicles/`, `codex/`, `ephemera/` — that's `extraction/`'s job. This
-  module consumes `Fact`s from `data/facts/*.jsonl`; it doesn't produce them
-  from non-wiki raw documents.
+- OCR, PDF/DOCX parsing, or the prose-to-`Fact` extraction itself from
+  `chronicles/`, `codex/`, `ephemera/` — that's `extraction/`'s job
+  (`extraction/src/extractor/prose.py`, `claims.py`). This module consumes
+  `Fact`s from `data/facts/*.jsonl` (`src/graph_store/facts.py`); it
+  doesn't produce them from non-wiki raw documents.
 - Reading `Ashen_Era_Archive/wiki/` directly is fine (`wiki_parser/`'s job) —
   reading or writing anything under `chronicles/`, `codex/`, or `ephemera/` is
   not this module's job.
@@ -58,22 +76,16 @@ query-planning database underneath.
 
 ## What this does NOT own yet
 
-- **`src/query/` beyond `traverse.py`** — the question router (match a
-  question against known shapes; escalate an unmatched remainder to a model,
-  counted, never asked to walk the graph itself) and the type-word tie-break
-  (Architecture.md §4.4). Not yet built — see root `docs/TODO.md`.
-- **`src/answer/`** — turns an already-verified, already-conflict-checked
-  fact chain into a cited sentence. Not yet built.
-- **`src/entity_resolution/`** — currently just `shared/entities.py`'s
-  exact-match `canonical_key`, re-exported. The disambiguation-against-
-  candidates escalation for an unresolved mention (Architecture.md §4.1) is
-  not yet built.
+- A literal-attribute slot on `Node` — `extraction/src/extractor/claims.py`'s
+  founded/forged year output has nowhere to go in the current `Edge` model
+  (entity-to-entity only). Explicitly deferred, not an oversight — see
+  `docs/decisions.md` ADR-026.
 
 ## Input / output contract
 
-- **Input:** `Ashen_Era_Archive/wiki/*.md` (read directly), plus any `Fact`s
-  the extraction team has written to `data/facts/*.jsonl` (read via
-  `shared.fact_schema.read_facts`).
+- **Input:** `Ashen_Era_Archive/wiki/*.md` (read directly), plus `Fact`s the
+  extraction team has written to `data/facts/*.jsonl` (read via
+  `shared.fact_schema.read_facts`, merged via `src/graph_store/facts.py`).
 - **Output:** answers to questions, each with the source file(s) for every
   hop in its chain, and any same-tier conflict found along the way reported
   rather than silently resolved.

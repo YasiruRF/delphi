@@ -13,8 +13,12 @@ launcher/*.spec
 /Delphi
 /Delphi.exe
 
-# Generated facts (extraction team's pipeline output) — data/samples/ stays committed
+# data/facts/*.jsonl IS committed, on purpose, same reasoning as ocr_cache/
+# below (docs/decisions.md ADR-026): a judge with no OPENROUTER_API_KEY
+# still gets byte-identical, reproducible facts, not a wiki-only graph.
+# Only non-JSONL clutter is ignored here.
 data/facts/*
+!data/facts/*.jsonl
 !data/facts/.gitkeep
 
 # Caches, logs

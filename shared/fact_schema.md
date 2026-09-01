@@ -34,7 +34,9 @@ data/facts/ephemera__letter_concerning_ashreach.jsonl
 `data/samples/` holds a handful of committed, hand-checked example fact files
 (real facts, verified against the archive) that both teams can use as test
 fixtures without running the real pipeline. Don't put bulk generated output there —
-that goes in `data/facts/`, which is git-ignored.
+that goes in `data/facts/`, which is *also* committed (ADR-026, unlike most
+generated output in this repo) so a judge with no `OPENROUTER_API_KEY` still
+gets a graph built from real facts rather than a silently wiki-only one.
 
 **Wiki facts are the one exception to the JSONL handoff.** `graph/src/wiki_parser/`
 reads `Ashen_Era_Archive/wiki/*.md` directly and constructs `Fact`/`Edge` objects

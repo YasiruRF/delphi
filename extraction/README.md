@@ -1,19 +1,19 @@
 # Extraction team
 
 Owns everything between "a raw document in `Ashen_Era_Archive/`" and "a `Fact`
-written to `data/facts/`". This is the ingestion, OCR, and deterministic
-prose-extraction side of Delphi (see root `Architecture.md` §3.1/§3.3 — this
-module *is* the Scan Reader, the deterministic claim extractors, and (once
-built) the Gap Filler / AI reading assistant escalation path).
+written to `data/facts/`". This is the ingestion, OCR, and prose-extraction
+side of Delphi (see root `Architecture.md` §3.1/§3.3 — this module *is* the
+Scan Reader, the deterministic claim extractor, and the AI reading
+assistant).
 
 **Revised 2026-08-31**, ported from a sister prototype measured against this
 same corpus (see root `docs/decisions.md` ADR-017): most of what this module
 does needs no AI at all. python-docx/pdfplumber read `.docx`/`.pdf` text
-layers directly; two deterministic regex-based extractors find contested
-claims in prose with no model call. A model is used for exactly one thing
-today (OCR of the 17 scanned documents) and will be used for a second once
-the gap-filling escalation path is built — see "What this does NOT own yet"
-below.
+layers directly, and a deterministic regex-based extractor finds contested
+dated-attribute claims in prose with no model call. A model is used for OCR
+(the 17 scanned documents) and, since ADR-026, for the AI reading assistant
+(`src/extractor/prose.py`) — see "What this owns" below for how that stays
+bounded rather than a blind read of the whole archive.
 
 ## What this owns
 
@@ -33,6 +33,17 @@ below.
   `shared/entities.canonical_key` — never the filename subject or the
   nearest capitalised phrase, both of which were tried and both filed a
   real claim against the wrong entity (`docs/failures.md` F-009).
+- **`src/extractor/prose.py` + `run_extraction.py`** — the AI reading
+  assistant (ADR-026): a deterministic prefilter (a paragraph is a
+  candidate only once it names 2+ known graph entities, via the matcher
+  `shared/entities.find_known_mentions`) narrows the whole non-wiki corpus
+  down to a small candidate set before any model call, batched one call
+  per document via OpenRouter (never Gemini — AGENT.md's corrected
+  environment notes). The model is bounded to the closed
+  117-entity/15-relation vocabulary and never trusted past an exact match;
+  every fact's `source_excerpt` is mechanically checked to actually appear
+  in its paragraph. Runs once, ahead of time
+  (`python -m extraction.src.extractor.run_extraction`), never live.
 
 ## What this does NOT own
 
@@ -51,14 +62,10 @@ below.
 
 ## What this does NOT own yet
 
-- The general "AI reading assistant" escalation path (Architecture.md
-  §3.3/§4.3): given a genuine gap neither the wiki nor `claims.py`/
-  `conflicts.py` cover, read the specific document(s) likely to mention it
-  and emit a `Fact` with `extracted_by: "ai_reading_assistant"` and a
-  `confidence`. Not yet built — see root `docs/TODO.md`. Build it to run
-  once, ahead of the demo, with its result cached — never as a live call
-  during someone's question (free-tier quota is roughly 20 requests/day/model,
-  and a live call risks a stall or a quota wall in front of judges).
+- A literal-attribute slot for `claims.py`'s founded/forged year output.
+  `data/facts/` can carry a literal `Fact`, but the graph's `Edge` model is
+  entity-to-entity only, so nothing currently wires these into the graph —
+  explicitly deferred, see `docs/decisions.md` ADR-026.
 
 ## Input / output contract
 
