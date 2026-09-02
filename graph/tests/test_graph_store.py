@@ -195,15 +195,23 @@ def test_graph_records_entities_that_have_no_page(graph):
 
 
 def test_1b_013_resolves_in_two_hops_with_both_documents(graph):
-    """The end-to-end smoke test: cleanest two-hop in the dev set."""
+    """The end-to-end smoke test: cleanest two-hop in the dev set.
+
+    Was a single-path assertion back when the graph only held `wiki/`
+    evidence; now that `extraction/`'s facts are merged in too (see
+    `docs/decisions.md` ADR-026), the same two entities are reachable by
+    several corroborating routes - more evidence, not a wrong answer, so
+    this checks the original wiki-sourced path is still among them rather
+    than the only one.
+    """
     paths = find_paths(graph, "Gravemaw Wyrm", "The Bleeding Crown", max_hops=3)
-    assert len(paths) == 1
-    path = paths[0]
-    assert [e.relation for e in path.edges] == ["lair_in", "ruled_by"]
-    assert set(path.documents) == {
-        "wiki/gravemaw_wyrm.md",
-        "wiki/marrowwell_abbey.md",
-    }
+    wiki_paths = [
+        p
+        for p in paths
+        if [e.relation for e in p.edges] == ["lair_in", "ruled_by"]
+        and set(p.documents) == {"wiki/gravemaw_wyrm.md", "wiki/marrowwell_abbey.md"}
+    ]
+    assert len(wiki_paths) == 1
 
 
 def test_traversal_returns_alternative_routes_not_just_the_first(graph):
@@ -388,15 +396,18 @@ def test_walk_returns_every_endpoint_for_a_set_valued_question(graph):
 
 
 def test_walk_keeps_corroborating_edges_between_the_same_pair(graph):
-    """The Cartel's win of the Leaden Accord is asserted on both pages.
+    """The Cartel's win of the Leaden Accord is asserted on both wiki pages,
+    and now also by `extraction/`'s merged facts (ADR-026) - chronicles,
+    codex, and an ephemera petition all corroborate it too.
 
-    Deduplicating by endpoint would discard the second assertion, which is
+    Deduplicating by endpoint would discard those extra assertions, which is
     exactly the corroboration the conflict layer needs to weigh.
     """
     paths = walk_relations(graph, "Ederon Fellgard", ["member_of", "victor_of"])
     to_accord = [p for p in paths if graph.nodes[p.end].name == "The Leaden Accord"]
     documents = {p.edges[-1].document for p in to_accord}
-    assert len(documents) == 2, documents
+    assert {"wiki/the_iron_ring_cartel.md", "wiki/the_leaden_accord.md"} <= documents
+    assert len(documents) >= 2, documents
 
 
 def test_walk_returns_empty_when_the_shape_does_not_apply(graph):

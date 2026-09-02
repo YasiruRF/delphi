@@ -26,7 +26,7 @@ query-planning database underneath.
   match. No AI needed for this part.
 - **`src/graph_store/`** — `Node`/`Edge`/`Graph` (`schema.py`) and the
   row-by-row builder (`build.py`) that constructs the map from ingested
-  evidence. 117 entities, 267 edges, across 15 relations — a dict, not a
+  evidence. 117 entities, 812 edges (as of 2026-09-02; was 267 wiki-only) across 15 relations — a dict, not a
   database (`config/relations.yaml` maps the corpus's 109 measured infobox
   field names onto those 15).
 - **`src/trust/`** — the Trust Ranker, in two parts:
@@ -100,7 +100,7 @@ pytest graph/tests/
 Reproduce the real numbers against `Ashen_Era_Archive/`:
 
 ```
-python -m graph.src.graph_store.build   # 117 entities, 267 edges, 15 relations
+python -m graph.src.graph_store.build   # 117 entities, 812 edges, 15 relations
 ```
 
 ```python

@@ -22,12 +22,22 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
       side (`Architecture.md` §4.5). Done 2026-08-31: `graph/src/answer/writer.py`,
       phrasing via OpenRouter (`shared/clients/openrouter.py`) with a
       deterministic template fallback. See ADR-020.
-- [ ] Build the AI-reading-assistant escalation path
+- [x] Build the AI-reading-assistant escalation path
       (`extraction/src/extractor/`, Architecture.md §3.3/§4.3): a genuine gap
       neither the wiki nor the two deterministic extractors
       (`claims.py`/`conflicts.py`) cover. Run once, ahead of the demo,
-      cached — never live during an answer. Extraction team's own item — not
-      touched by the router/answer-writer/UI work above.
+      cached — never live during an answer. Built: `extraction/src/extractor/
+      prose.py` (ADR-026, not yet its own written-up entry — see
+      `docs/decisions.md` ADR-026(b)'s numbering note), merged into the graph
+      by `graph/src/graph_store/build.py`'s `_merge_facts`. As of 2026-09-02:
+      70 of 152 non-wiki canonical documents produce facts (74 are
+      candidates at all; traced the other 4 back to their actual candidate
+      paragraphs and confirmed none of them assert a relation in the first
+      place — correct zero output, not lost evidence — see
+      `docs/decisions.md` ADR-026(b), `docs/limitations.md`). Re-run
+      `python -m extraction.src.extractor.run_extraction` (no `--force`) to
+      pick up any newly-fixable document — it only spends quota on documents
+      without output yet.
 - [x] Build `src/ui/` or equivalent — not started. Must show the evidence
       path for every hop and any same-tier conflict found along the way, not
       just the final answer. Done 2026-08-31: `ui/` (Flask, one form + one
@@ -57,8 +67,8 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
 
 - [x] Owner for the question router + answer writer (`graph/src/query/`,
       `graph/src/answer/`) — built 2026-08-31.
-- [ ] Owner for the AI-reading-assistant escalation path
-      (`extraction/src/extractor/`)
+- [x] Owner for the AI-reading-assistant escalation path
+      (`extraction/src/extractor/`) — built, see the "Must do" item above.
 - [x] Owner for the UI — built 2026-08-31 (`ui/`).
 - [ ] Two verifiers for the answer key
 

@@ -196,6 +196,35 @@ def test_a_fabricated_excerpt_is_rejected():
     assert "not a substring" in rejected[0]
 
 
+def test_an_excerpt_missing_the_sources_markdown_emphasis_is_accepted():
+    # Real corpus shape (2026-09-02): source prose wraps the fact-bearing
+    # words in **bold**; the model quotes the words without the markdown.
+    batch = _batch("Ederon Fellgard is loyal to **the Iron-Ring Cartel** above all else.")
+    line = (
+        '{"paragraph_id": "P1", "subject": "Ederon Fellgard", "relation": "member_of", '
+        '"object": "The Iron-Ring Cartel", "excerpt": "Ederon Fellgard is loyal to the '
+        'Iron-Ring Cartel above all else."}'
+    )
+    facts, rejected = extract_facts_from_batch(
+        batch, KNOWN_ENTITIES, RELATIONS, pool=_FakePool(line)
+    )
+    assert rejected == []
+    assert len(facts) == 1
+
+
+def test_an_excerpt_missing_the_sources_table_pipes_is_accepted():
+    batch = _batch("| Subject | Ederon Fellgard |\n| Allegiance | member of the Iron-Ring Cartel |")
+    line = (
+        '{"paragraph_id": "P1", "subject": "Ederon Fellgard", "relation": "member_of", '
+        '"object": "The Iron-Ring Cartel", "excerpt": "Allegiance member of the Iron-Ring Cartel"}'
+    )
+    facts, rejected = extract_facts_from_batch(
+        batch, KNOWN_ENTITIES, RELATIONS, pool=_FakePool(line)
+    )
+    assert rejected == []
+    assert len(facts) == 1
+
+
 def test_a_malformed_json_line_is_skipped_not_fatal():
     batch = _batch("Ederon Fellgard is loyal to the Iron-Ring Cartel.")
     good_line = (

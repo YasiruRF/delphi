@@ -204,10 +204,34 @@ def _format_passages(batch: ExtractionBatch) -> str:
 _PARAGRAPH_ID_RE = re.compile(r"(\d+)")
 _WS_RE = re.compile(r"\s+")
 _FENCE_RE = re.compile(r"^```\w*$")
+_MD_BLOCK_PREFIX_RE = re.compile(r"^\s*(?:>+|#+)\s*", re.MULTILINE)
+_MD_EMPHASIS_RE = re.compile(r"\*{1,3}|_{1,3}")
 
 
 def _normalise_ws(text: str) -> str:
     return _WS_RE.sub(" ", text).strip()
+
+
+def _strip_markdown(text: str) -> str:
+    """Drop markdown decoration the source corpus uses for emphasis and
+    structure - `**bold**`, blockquote `>`/heading `#` line prefixes, and
+    table-cell `|` pipes - so the substring check below compares wording,
+    not formatting.
+
+    Measured against the real corpus (2026-09-02): every "excerpt is not a
+    substring of its paragraph" rejection among the candidate documents
+    inspected turned out to be this, not paraphrasing - the model quotes
+    `founded in 71 AS` for a source paragraph that reads
+    `founded in **71 AS**`, correctly reproducing the words while dropping
+    formatting it has no reason to preserve. Stripped from both sides
+    (source and excerpt) before comparison, so this only ever makes the
+    check more permissive, never less - a genuinely fabricated excerpt
+    (docs/decisions.md's own worked case, `test_a_fabricated_excerpt_is_rejected`)
+    still fails to match.
+    """
+    text = _MD_BLOCK_PREFIX_RE.sub("", text)
+    text = _MD_EMPHASIS_RE.sub("", text)
+    return text.replace("|", " ")
 
 
 def _parse_paragraph_index(raw: object) -> int | None:
@@ -244,8 +268,8 @@ def _validate_record(
     if not excerpt:
         return None, "no excerpt given"
 
-    source_text = _normalise_ws(candidate.unit.text).lower()
-    if _normalise_ws(excerpt).lower() not in source_text:
+    source_text = _normalise_ws(_strip_markdown(candidate.unit.text)).lower()
+    if _normalise_ws(_strip_markdown(excerpt)).lower() not in source_text:
         return None, f"excerpt {excerpt!r} is not a substring of its paragraph"
 
     fact = Fact(

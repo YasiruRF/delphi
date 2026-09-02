@@ -64,20 +64,76 @@ one hides a competing claim from the conflict resolver, whereas treating one
 document as two slightly over-weights it. Worth re-checking once the OCR text
 can be compared against the digital twin.
 
-### The graph only holds `wiki/` evidence today
+### The graph now merges `extraction/` output too, but coverage of non-wiki prose is still partial
 
-`graph/src/graph_store/build.py`'s `build_graph` filters ingestion to
-`unit.collection == "wiki"`; whatever `extraction/` eventually writes to
-`data/facts/` is not merged into the graph yet. Consequence: the question
-router (`graph/src/query/router.py`) and `graph/src/trust/authority.py`'s
-cross-tier ranking can only ever operate on facts the wiki tables state -
-`graph/src/trust/conflicts.py`'s same-tier check still works fully, because
-its one measured conflict is `wiki/` vs. `wiki/`, but a dated-attribute
-conflict `extraction/src/extractor/claims.py` finds in the codex/chronicles/
-ephemera never reaches a traversal or an answer today. Not a silent gap -
-router/writer code and ADR-019 both say so - but worth stating here plainly:
-answers are only as complete as the wiki corpus, until extraction output is
-merged into the graph (a separate, larger piece of work, not started).
+**Updated 2026-09-02 (ADR-026(b)).** This used to say the graph only held
+`wiki/` evidence. That changed: `build_graph()` still filters its own pass
+to `unit.collection == "wiki"`, but gained an additive `_merge_facts` step
+(the actual `ADR-026`, cited elsewhere in this repo but never itself
+written up here - see ADR-026(b)'s numbering note) that reads
+`data/facts/*.jsonl` and merges `extraction/`'s facts into the same graph
+afterward.
+
+The remaining gap is upstream, in how much of the non-wiki corpus
+`extraction/src/extractor/run_extraction.py` has actually turned into
+`Fact`s: of 152 non-wiki canonical documents (chronicles/codex/ephemera),
+only 74 ever contain a paragraph naming 2+ known entities (the deterministic
+prefilter `find_relation_candidates` requires to consider a document at
+all - the other 78 have nothing this pipeline could extract regardless of
+effort). As of this update, 70 of those 74 candidate documents have
+produced real facts (`data/facts/` has 70 files, 545 facts; the graph has
+117 entities / 812 edges, up from the old wiki-only 267).
+
+The remaining 4 candidate documents produce zero facts, and - traced back
+to their actual candidate paragraphs, not just the rejection reason - all
+4 are correct zeroes, not lost evidence:
+
+- `ephemera/contract_concerning_pale_stag_of_omens.txt` names Maelis
+  Wrenfield and the Pale Stag of Omens together, but the passage is a writ
+  that explicitly *denies* any connection between them ("It creates no
+  claim that Maelis Wrenfield has met, handled, named, or otherwise dealt
+  with the creature"). Nothing should be extracted here; the model tried
+  anyway and named Wrenfield's own job title (`Gaoler`) as the object,
+  correctly rejected as not a graph entity.
+- `ephemera/field_report_concerning_korvath_greyfen.docx`'s one candidate
+  sentence is the report author's meta-commentary ("I was instructed to
+  examine the surviving references to Korvath Greyfen, Hesper Wrenfield,
+  and Ignatz Marrowgate...") - three names co-mentioned as the report's
+  subjects, not related to one another. The model emitted a line with an
+  empty `subject` instead of emitting nothing.
+- `ephemera/interrogation_record_concerning_lantern_moth_swarm.txt`'s only
+  candidate paragraph is its own title heading (three creature names in a
+  heading, no sentence asserting anything about them).
+- `ephemera/auction_catalogue_concerning_morwenna_vosgard.txt` lists all
+  five known factions and says plainly "Whether any would claim this
+  material is not recorded. Whether any would deny it is likewise not
+  recorded." The model serving this batch
+  (`nvidia/nemotron-3-super-120b-a12b:free`) reasoned its way to the
+  correct answer (nothing to extract) but wrote that reasoning out as
+  prose instead of emitting empty JSON Lines output.
+
+In short: `find_relation_candidates`'s "2+ known entities in one
+paragraph" prefilter cannot distinguish co-mention from an actual
+relational claim, so it will keep escalating the odd zero-relation
+paragraph to a model - harmless, since the closed-vocabulary/substring
+checks correctly produce zero facts from it either way, just sometimes via
+a rejected malformed line rather than a clean silent skip. The one
+concrete, low-priority follow-up is dropping
+`nvidia/nemotron-3-super-120b-a12b:free` from `MODEL_ROTATION` (or
+tightening the prompt) purely to keep extraction logs free of
+chain-of-thought noise - not because it is losing facts. See
+`docs/decisions.md` ADR-026(b) for the full trace of each case.
+
+Net: an answer today draws on all of `wiki/`, plus every non-wiki document
+that both (a) contains extractable relational prose and (b) the model
+successfully structured - which is no longer "wiki only," and, as far as
+this session could measure, is not missing any real evidence either (the
+78 non-candidate documents have nothing extractable by design, and the 4
+zero-output candidates above have nothing extractable in fact). Re-run
+`python -m extraction.src.extractor.run_extraction --force` after any
+further fix to `extraction/src/extractor/prose.py` - it replays from the
+OpenRouter response cache first, so a fix that only changes *validation*
+(not the prompt) costs no quota to re-check corpus-wide.
 
 ### The question router's relation vocabulary is exactly `config/relations.yaml`'s own words
 

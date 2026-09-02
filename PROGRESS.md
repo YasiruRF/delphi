@@ -5,6 +5,51 @@ Running log of what's actually been built, updated as work lands — see
 `extraction/PROGRESS.md` and `graph/PROGRESS.md`; this file is for
 whole-project milestones only.
 
+## 2026-09-02
+
+- **Fixed the real cause of the extraction pipeline's "excerpt is not a
+  substring" rejections**, found while auditing whether an answer actually
+  draws on the whole corpus (it didn't fully — only 61/152 non-wiki
+  documents had reached `data/facts/`, despite recent commit messages
+  suggesting otherwise). Root cause: the corpus's own markdown formatting
+  (`**bold**`, table `|` pipes, `>`/`#` line prefixes) wraps fact-bearing
+  words, and the model quotes the words faithfully without the decoration
+  — a correct quote, rejected by a substring check comparing against the
+  raw markdown source. `extraction/src/extractor/prose.py` gained
+  `_strip_markdown`, applied symmetrically to both source and excerpt
+  before comparison (still rejects a genuinely fabricated excerpt — see
+  `docs/decisions.md` ADR-026(b) for the full writeup and the measured
+  numbers). Re-running `run_extraction.py --force` against the existing
+  OpenRouter response cache (confirmed live: zero new API calls, all
+  `Cache hit`) recovered facts from 9 of the 13 previously-failing
+  documents at no quota cost — `data/facts/` 61 → 70 documents / 533 → 545
+  facts, the built graph 800 → 812 edges (117 entities, unchanged).
+  `eval/completeness.py` still 0 recall defects. Traced the remaining 4
+  candidate documents' zero output back to their actual candidate
+  paragraphs (not just the rejection reason) to check for lost evidence:
+  found none — each paragraph either explicitly denies a relation between
+  its two named entities, is bare co-mention (a title heading, a report
+  author's "I examined X, Y, and Z"), or is a list the source itself says
+  records no claim either way. The model's malformed output in each case
+  (an empty `subject`, an object naming a role instead of an entity, one
+  rotation model dumping chain-of-thought instead of JSON) was it failing
+  to say "nothing here" cleanly, not evidence going missing.
+- Two `graph/tests/test_graph_store.py` fixtures
+  (`test_1b_013_resolves_in_two_hops_with_both_documents`,
+  `test_walk_keeps_corroborating_edges_between_the_same_pair`) were found
+  failing — confirmed via `git stash` that this predates today's change,
+  caused by the *prior* session's extraction growth never being
+  reconciled against fixtures that hardcoded "1 path" / "2 corroborating
+  documents." Rewritten to assert the original wiki-sourced evidence is
+  still present among the (now larger, more-corroborated) result set
+  rather than the only result — 227 tests pass project-wide.
+- `docs/limitations.md`'s "the graph only holds `wiki/` evidence" section,
+  `README.md`/`graph/README.md`'s "117 entities, 267 edges" figures, and
+  `docs/TODO.md`'s AI-reading-assistant checklist items were all stale
+  (the extraction→graph merge, `ADR-026`, actually landed 2026-09-01 per
+  git history, but nothing describing it was ever written into these
+  files) — updated to the real, current, measured state.
+
 ## 2026-08-31 (later)
 
 - **`ui/` rebuilt on Streamlit, replacing Flask** (project owner's call —

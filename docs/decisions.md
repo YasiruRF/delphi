@@ -2050,3 +2050,139 @@ codebase) rather than introducing a new one.
 
 *Status: accepted, validated by `ui/tests/` (209 tests project-wide) and a
 live run against the real corpus and a real cached OpenRouter response.*
+
+## ADR-026(b) — The prose extractor's exact-substring check was rejecting markdown formatting, not fabrication
+
+> Note on numbering: `ADR-026` is already cited elsewhere in this repo
+> (`extraction/src/extractor/prose.py`'s module docstring, the "Merge
+> extraction/'s Fact output into the same graph the router walks" and "ai
+> read all books" commit messages) as the decision that established the
+> AI reading assistant escalation and its literal-fact-skip follow-up, but
+> no such entry exists in this file - a documentation gap from that
+> session, not something invented here. Filed as `026(b)` rather than
+> claiming `027` outright, so the real `026` can still be written in its
+> correct place later without a collision.
+
+**Problem**
+
+Asked to check whether a Delphi answer actually draws on "every single"
+document rather than just `wiki/`, this session found the extraction
+pipeline (`extraction/src/extractor/run_extraction.py`) had processed
+only 61 of the 152 non-wiki canonical documents into `data/facts/`,
+despite commit messages ("ai read all books") suggesting completion. Of
+the 91 unprocessed documents, 78 were correctly never candidates at all
+(`find_relation_candidates`'s "2+ known entities in a paragraph" prefilter
+found nothing worth escalating), but the other 13 *were* candidates and
+had already been attempted - every one of them failed with "excerpt ...
+is not a substring of its paragraph," `extract_facts_from_batch`'s
+anti-fabrication check.
+
+Inspecting the actual source paragraphs against the rejected excerpts
+(`ephemera/auction_catalogue_concerning_greyfell_citadel.txt`,
+`ephemera/contract_concerning_the_sceptre_of_final_winter.txt`, and
+others) showed the model was not paraphrasing or fabricating at all: the
+corpus's own prose wraps fact-bearing words in markdown emphasis and
+table syntax - `founded in **62 AS**`, `| Provenance | ... founded in
+**71 AS** |` - and the model, reasonably, quotes the words without
+reproducing the decoration around them (`founded in 62 AS`). The
+substring check compared against the raw markdown source, so a
+100%-faithful quote failed a check meant to catch actual fabrication.
+
+**Decision**
+
+`extraction/src/extractor/prose.py` gained `_strip_markdown` - drops
+blockquote/heading line-prefixes (`>`, `#`), emphasis markers (`*`, `_`),
+and table-cell pipes (`|`) - applied to *both* the source paragraph and
+the model's excerpt before the substring comparison
+(`_validate_record`). Stripping symmetrically from both sides only ever
+makes the check more permissive, never less: a genuinely fabricated
+excerpt (`test_a_fabricated_excerpt_is_rejected`, unchanged) still fails
+to match, since removing markdown characters cannot manufacture words
+that were never there. Two new tests
+(`test_an_excerpt_missing_the_sources_markdown_emphasis_is_accepted`,
+`test_an_excerpt_missing_the_sources_table_pipes_is_accepted`) cover the
+measured shapes directly.
+
+**Result, measured**
+
+Re-ran `run_extraction.py --force` - a pure cache-replay against
+already-spent OpenRouter responses (confirmed live: no `Trying <model>`
+log line appeared, only `Cache hit for relation extraction`, so this cost
+no quota) with the fixed validator. 9 of the 13 previously-failing
+documents now extract real facts (61 -> 70 of 152 non-wiki documents
+contributing to the graph); `data/facts/` grew from 533 to 545 facts, and
+the built graph from 800 to 812 edges (117 entities, unchanged).
+`eval/completeness.py` still reports 0 recall defects across the 9
+scoreable dev questions.
+
+The remaining 4 failures are not this bug and were left alone rather than
+forced. Traced each back to its actual candidate paragraph
+(`find_relation_candidates`'s output, not just the rejection reason) to
+check whether real evidence is being lost. It is not - in every one of the
+4, **the source paragraph asserts no relation between its two candidate
+entities at all**, and the model's malformed output is it failing to say
+"nothing here" cleanly, not a missed fact:
+
+- `ephemera/contract_concerning_pale_stag_of_omens.txt` (candidates: Maelis
+  Wrenfield, Pale Stag of Omens) - the passage is a writ that explicitly
+  *denies* any connection: "It creates no claim that Maelis Wrenfield has
+  met, handled, named, or otherwise dealt with the creature." The model
+  extracted an unrelated fact about Wrenfield's own job title instead
+  (`object: "Gaoler"`, not a graph entity - correctly rejected). Nothing
+  should have been extracted from this paragraph regardless.
+- `ephemera/field_report_concerning_korvath_greyfen.docx` (candidates:
+  Korvath Greyfen, Hesper Wrenfield, Ignatz Marrowgate) - the candidate
+  sentence is the report author's own meta-commentary ("I was instructed
+  to examine the surviving references to ...") - three names co-mentioned
+  as *subjects of the report*, not related to each other. No relation
+  exists to extract; the model emitted a line with an empty `subject`
+  rather than emitting nothing.
+- `ephemera/interrogation_record_concerning_lantern_moth_swarm.txt`
+  (candidates: Lantern Moth Swarm, Cinder Shrike, Thorn Wraith) - the only
+  candidate paragraph is the document's own title heading ("# Ash-Black
+  Interrogation Record: Lantern Moth Swarm, Cinder Shrike, Thorn Wraith"),
+  three names in a heading, not a sentence asserting anything.
+- `ephemera/auction_catalogue_concerning_morwenna_vosgard.txt` (candidates:
+  five faction names) - the passage lists all five known factions and says
+  plainly "Whether any would claim this material is not recorded. Whether
+  any would deny it is likewise not recorded." Served by
+  `nvidia/nemotron-3-super-120b-a12b:free`, which reasoned its way to the
+  same correct conclusion (nothing to extract) but wrote that reasoning
+  out as prose instead of the requested empty JSON Lines output.
+
+**Revised conclusion:** none of these 4 documents represent lost evidence
+- the strict validator did its job (rejecting an out-of-vocabulary object,
+and rejecting malformed lines that were never valid facts to begin with).
+The only actionable follow-up is cosmetic: `find_relation_candidates`'s
+"2+ known entities in a paragraph" prefilter cannot tell co-mention apart
+from an actual relational claim, so it will keep sending the odd
+zero-relation paragraph to a model - harmless (correctly produces 0
+facts, one way or another), but it does mean `nvidia/nemotron-3-super-120b-a12b:free`
+specifically is worth dropping from `MODEL_ROTATION` or prompting more
+strictly for JSON-only output, purely to keep the log clean of
+reasoning-model chatter, not because it is losing facts.
+
+**Side effect: two stale test fixtures**
+
+`graph/tests/test_graph_store.py::test_1b_013_resolves_in_two_hops_with_both_documents`
+and `::test_walk_keeps_corroborating_edges_between_the_same_pair` both
+hardcoded document counts from when the graph was wiki-only or
+lightly-merged (1 path, 2 corroborating documents); confirmed via `git
+stash` that both were already failing *before* this session's fix, caused
+by the prior session's extraction growth (61 documents' worth) never
+being reconciled against these fixtures. Rewritten to assert the original
+wiki-sourced path/documents are still present among the (now larger) set,
+rather than the only ones - the graph being more richly corroborated is
+the intended outcome of ADR-026's merge, not a regression.
+
+**Trade-offs**
+
+Documents `_strip_markdown` as a narrow, source-shape-specific fix rather
+than a general "fuzzy" excerpt matcher - deliberately, per this project's
+own repeated stance against loosening anti-fabrication checks without a
+measured, specific gap (ADR-011, ADR-019's "Winter Reckoning" check). This
+was measured: every rejected excerpt inspected was a markdown-decoration
+mismatch, not a wording mismatch, so the fix targets exactly that.
+
+*Status: accepted. 227 tests pass project-wide
+(`extraction/`, `graph/`, `shared/`, `eval/`).*

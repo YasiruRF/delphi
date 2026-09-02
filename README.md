@@ -48,14 +48,19 @@ scripts/             whole-pipeline glue, for once both sides exist
   — PDFs, DOCX, scanned images) into `Fact`s and writes them to
   `data/facts/`. Most of this needs no AI: `.docx`/`.pdf` text layers are read
   directly, and two deterministic regex extractors find contested claims in
-  prose. A model is used for OCR of the 17 scanned documents, and will be
-  used for the not-yet-built gap-filling escalation path — see
-  `extraction/README.md`.
+  prose. A model is used for OCR of the 17 scanned documents, and for the
+  gap-filling AI reading assistant (`extraction/src/extractor/prose.py`,
+  ADR-026) that escalates the non-wiki prose a regex can't structure — run
+  once, cached, ahead of any question. As of 2026-09-02 (ADR-026(b)) it has
+  produced facts for 70 of the 152 non-wiki canonical documents (the other
+  82 either have nothing extractable per the deterministic prefilter, or hit
+  a specific, documented model-output failure) — see `extraction/README.md`.
 - **`graph/`** turns `Fact`s (its own wiki-table parsing, plus whatever
   `extraction/` writes to `data/facts/`) into a queryable graph, and answers
-  questions from it. The graph is an in-memory dict — 117 entities, 267
-  edges — with a same-tier relational conflict detector alongside the
-  cross-tier authority ranker; see `graph/README.md`.
+  questions from it. The graph is an in-memory dict — 117 entities, 812
+  edges as of 2026-09-02 (was 267 when it only held `wiki/`) — with a
+  same-tier relational conflict detector alongside the cross-tier authority
+  ranker; see `graph/README.md`.
 
 The two teams never need to read each other's code, and never need to run at
 the same time to make progress — the only things that have to stay stable
@@ -88,7 +93,7 @@ needed — everything below is deterministic and reads the corpus directly):
 ```
 python -m extraction.src.parsers.integrity   # corpus matches config/corpus_manifest.sha256?
 python -m extraction.src.parsers.pipeline    # 317 canonical documents, ~30.5k evidence units
-python -m graph.src.graph_store.build        # 117 entities, 267 edges, 15 relations
+python -m graph.src.graph_store.build        # 117 entities, 812 edges, 15 relations
 python -m eval.completeness                  # 0 recall defects across the 9 scoreable dev questions
 ```
 
@@ -133,8 +138,12 @@ whole thing is packaged for a one-double-click launch in Docker
 (`Dockerfile`, `docker-compose.yml`, `launcher/`, ADR-021) —
 **verified against a real Docker build and a real live question** once
 Docker was installed the same day (see ADR-021/ADR-022; that run also
-caught and fixed a real crash bug in the OpenRouter client). See
-`docs/TODO.md` for what's still open (merging `extraction/`'s output into
-the graph, the AI-reading-assistant escalation path, and building the
-actual `Delphi.exe` on a Windows machine — still the one piece nothing here
-can verify).
+caught and fixed a real crash bug in the OpenRouter client). The
+AI-reading-assistant escalation path and the extraction→graph merge are
+both built now too (ADR-026, ADR-026(b) — the graph merges `data/facts/`
+alongside `wiki/`, and as of 2026-09-02 that covers 70 of the 152 non-wiki
+canonical documents; see `docs/limitations.md` for exactly which ones
+don't and why). See `docs/TODO.md` for what's still open (the remaining
+uncovered documents, human review of the answer key, and building the
+actual `Delphi.exe` on a Windows machine — still the one piece nothing
+here can verify).
