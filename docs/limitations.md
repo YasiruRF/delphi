@@ -135,6 +135,61 @@ further fix to `extraction/src/extractor/prose.py` - it replays from the
 OpenRouter response cache first, so a fix that only changes *validation*
 (not the prompt) costs no quota to re-check corpus-wide.
 
+### Literal attribute values are recognized but never stored - for wiki as much as extraction
+
+**Added 2026-09-02.** A question shaped as "what number/date/value does X
+have" - a founding year, a garrison size, an artifact's attunement cost, a
+war's casualty count, a character's birth year - cannot be answered today,
+for *any* source, wiki included. This is not a coverage gap in `extraction/`;
+it is a `Node`/`Edge` schema gap that applies everywhere.
+
+`config/relations.yaml`'s `attributes:` list names over 30 such field
+names (`Founded`, `Garrison strength`, `Born`, `Died`, `Forged`,
+`Attunement cost`, `Casualties`, `Casualty figure`, ...) - listed
+explicitly so a field carrying a literal value is not mistaken for an
+unmapped one, per the file's own comment. But `RelationMap.is_known()`
+only ever answers "is this a relation, an attribute, or unknown" for
+`extraction/src/parsers/pipeline.py`'s unmapped-field reporting; nothing
+downstream keeps the *value* anywhere. Both `graph/src/wiki_parser/` (for
+wiki infobox rows) and `extraction/src/extractor/prose.py`'s docstring
+(for non-wiki prose - "No literal-attribute facts... the current
+Node/Edge schema has nowhere to put a literal value anyway", ADR-026)
+read past these fields and drop them.
+
+Measured, live: "When was Marrowwatch founded?" resolves the entity, cues
+no relation, and falls through to the `profile` fallback (ADR-023) -
+every one of Marrowwatch's 13 known *relations* (`in_region`, `ruled_by`,
+`serves_at`, ...), but never the year, even though it is sitting in two
+places this system has already read:
+- `Ashen_Era_Archive/wiki/marrowwatch.md` line 10: `| Founded | 280 AS |`,
+  the wiki's own infobox table.
+- `data/facts/ephemera__contract_concerning_morwenna_morvain_txt.jsonl`
+  (this session's extraction run): `"source_excerpt": "Marrowwatch was
+  founded in 280 AS in The Ash Wastes."`
+
+**Not attempted.** Fixing this means a new fact shape (entity + attribute
+name + literal value, not entity-to-entity), wired through both
+`wiki_parser` and `claims.py`/`prose.py`, plus router cueing for
+attribute-shaped questions and answer-writer phrasing for a bare value
+instead of a chain. A real architecture extension across both teams, not
+a bug fix - logged here per the project owner's own call to track it
+rather than build it immediately.
+
+### A tied `any_of` result can go unresolved even with a working chain
+
+**Added 2026-09-02.** "What is Gareth Ironmere's place of service?" is a
+question `router.py` resolves correctly as far as finding evidence -
+`serves_at`/`housed_in`/`forged_at` all cue, traversal finds candidate
+chains - but two distinct end nodes (Crookgate Keep, via one path; Emberdeep,
+via another) survive the tie-break equally, and `route_question` returns
+`any_of` rather than picking one. `write_answer` then produces "Multiple
+valid answers found" followed by every tied chain concatenated, rather
+than a single citable sentence. Not investigated further this session
+(the tie-break's own logic in `router.py` around `_select_candidates` and
+the two-end-node case would need tracing against this specific example to
+say whether it's a genuinely ambiguous question or a tie-break gap) -
+logged to fix later per the project owner's own call.
+
 ### The question router's relation vocabulary is exactly `config/relations.yaml`'s own words
 
 `graph/src/query/router.py` cues a relation only when the question contains

@@ -14,8 +14,14 @@ index
 *.sqlite
 *.sqlite3
 
-data/facts/*
-!data/facts/.gitkeep
+
+# data/facts/*.jsonl IS committed and needed in the image, on purpose, same
+# reasoning as ocr_cache/ (which isn't excluded above): the graph merges
+# these at build_graph() time (graph/src/graph_store/build.py's
+# _merge_facts), so excluding them here silently drops every extraction
+# fact from a Docker build - the container falls back to wiki-only with no
+# error, exactly the failure mode this project's own anti-fabrication
+# stance exists to avoid. See docs/decisions.md ADR-026(c).
 
 # Secrets never go into an image layer - passed at runtime via
 # docker-compose.yml's env_file instead.

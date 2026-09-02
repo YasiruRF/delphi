@@ -38,6 +38,32 @@ Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
       `python -m extraction.src.extractor.run_extraction` (no `--force`) to
       pick up any newly-fixable document — it only spends quota on documents
       without output yet.
+- [ ] **New, 2026-09-02: literal attribute values are unanswerable.**
+      "When was Marrowwatch founded?" resolves the entity, cues no
+      relation, and falls through to a `profile` of every known
+      *relation* — never the value, even though `wiki/marrowwatch.md`
+      states `| Founded | 280 AS |` in its own infobox table and
+      extraction independently recovered the same sentence in
+      `data/facts/ephemera__contract_concerning_morwenna_morvain_txt.jsonl`.
+      Not a coverage gap — `config/relations.yaml`'s `attributes:` list
+      (30+ field names: `Founded`, `Garrison strength`, `Born`, `Forged`,
+      `Attunement cost`, `Casualties`, ...) is recognized so these fields
+      don't get flagged as unmapped, but the `Node`/`Edge` schema has
+      nowhere to keep the value, so both `wiki_parser` and
+      `extraction/src/extractor/prose.py` read past them and drop them.
+      See `docs/limitations.md` for the measured example. Real
+      architecture work across both teams (new fact shape, router
+      cueing, answer phrasing) — logged, not started, per the project
+      owner's call to track rather than build immediately.
+- [ ] **New, 2026-09-02: a genuinely-tied `any_of` result isn't resolved
+      to one answer.** "What is Gareth Ironmere's place of service?"
+      finds real evidence (two chains, to Crookgate Keep and to
+      Emberdeep, both survive the tie-break) but `route_question` returns
+      `any_of` and the answer writer prints every tied chain concatenated
+      rather than picking or otherwise clearly presenting one. Not traced
+      into `router.py`'s `_select_candidates`/tie-break logic yet — logged
+      per the project owner's call to fix later. See
+      `docs/limitations.md`.
 - [x] Build `src/ui/` or equivalent — not started. Must show the evidence
       path for every hop and any same-tier conflict found along the way, not
       just the final answer. Done 2026-08-31: `ui/` (Flask, one form + one

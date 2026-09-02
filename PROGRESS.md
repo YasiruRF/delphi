@@ -7,6 +7,19 @@ whole-project milestones only.
 
 ## 2026-09-02
 
+- **Found and fixed why the real running frontend still answered wiki-only**
+  after the extraction fix below: `.dockerignore` had excluded
+  `data/facts/*` since ADR-021's original Docker packaging, before the
+  project owner's later decision to commit those files on purpose
+  (`.gitignore` was updated for that decision; `.dockerignore` never was).
+  Confirmed directly — `docker exec` into the running container showed
+  `data/facts/` had 0 files inside the image against 70 on the host.
+  Fixed, rebuilt, and restarted the actual running service
+  (`docker compose build && docker compose up -d`); the live container now
+  reports the full 117-entity/812-edge graph. See `docs/decisions.md`
+  ADR-026(c) and `docs/failures.md` F-022 — a silent failure (container
+  reported healthy throughout, every question still got a confidently
+  cited answer, just missing an entire evidence tier).
 - **Fixed the real cause of the extraction pipeline's "excerpt is not a
   substring" rejections**, found while auditing whether an answer actually
   draws on the whole corpus (it didn't fully — only 61/152 non-wiki

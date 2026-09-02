@@ -795,3 +795,54 @@ as correct because it looked like every other entry in the file. This is the
 same shape as F-016 and F-017: a thing labelled "verified" that nobody re-ran
 a check against once a later measurement (here, ADR-013 CORRECTION, made in a
 different repo) had something to say about it.
+
+---
+
+## F-022 — `.dockerignore` silently stripped every extraction fact from the built image
+
+**Approach.** `.dockerignore` excluded `data/facts/*` (keeping only
+`.gitkeep`) from the day Docker packaging was built (ADR-021), on the
+reasoning that it mirrored `.gitignore` and held nothing but local,
+regenerable output.
+
+**Hypothesis (implicit, never re-checked).** Whatever `.gitignore` decides
+about `data/facts/`, `.dockerignore` should match it, so no one action item
+was ever opened to keep the two in sync.
+
+**Result.** The "merge extraction/'s Fact output into the same graph the
+router walks" commit (2026-09-01) correctly flipped `.gitignore` to commit
+`data/facts/*.jsonl` on purpose (reproducibility for a judge with no
+`OPENROUTER_API_KEY`, same reasoning `ocr_cache/` already had). Nobody
+touched `.dockerignore` in that commit or any since. Reported this session:
+a question already verified (directly, against the real router/writer) to
+pull in `chronicles/`/`ephemera/` evidence came back wiki-only through the
+actual running Docker frontend. `docker exec ... ls /app/data/facts | wc -l`
+on the live container returned `0`, against 70 files on the host and in
+git - the image had been silently building without any of them, every
+single build, since the day `.dockerignore` was written.
+
+**Why it failed.** Two ignore files encoding the same claim about one
+directory, with nothing enforcing that they agree. `.gitignore` changed
+when the underlying decision changed; `.dockerignore` had no reason to
+change on its own and nothing flagged that it now disagreed.
+
+**What changed.** `.dockerignore`'s `data/facts/*` exclusion removed (see
+`docs/decisions.md` ADR-026(c)). Verified by rebuilding the image and
+diffing the file count inside the container before/after (0 -> 70), then
+rebuilding and restarting the actual running service and confirming it
+reports the full 117-entity/812-edge graph, matching the host.
+
+**Failure mode: silent, and the worst shape this project names for
+itself.** The container reported `healthy`. Every question still got a
+confidently-phrased, correctly-cited answer - just one missing an entire
+tier of evidence, indistinguishable from "the extraction genuinely found
+nothing there" without exec-ing into the running container and counting
+files directly. No test in `ui/tests/` or `graph/tests/` could have caught
+this - they all run against the host's own `data/facts/`, never against a
+built image's actual contents. Worth a project-level lesson beyond this
+one file: **when two config files (`.gitignore`/`.dockerignore`, or any
+similar pair) encode the same claim about the same path, a change to one
+without checking the other is exactly how this kind of gap survives
+undetected** - and a smoke test that builds the real image and inspects
+what's actually inside it (not just that it starts and reports healthy)
+would have caught this on day one.

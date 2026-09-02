@@ -2186,3 +2186,62 @@ mismatch, not a wording mismatch, so the fix targets exactly that.
 
 *Status: accepted. 227 tests pass project-wide
 (`extraction/`, `graph/`, `shared/`, `eval/`).*
+
+## ADR-026(c) — `.dockerignore` was silently dropping every extraction fact from the built image
+
+**Problem**
+
+Reported: the same question this session had just verified pulls in
+non-wiki evidence (`graph.src.query.router`/`answer.writer`, live) came
+back wiki-only through the actual running frontend. The running container
+(`docker compose`, port 8000) was inspected directly
+(`docker exec ... ls /app/data/facts | wc -l`) and had **zero** files,
+against 70 on the host and in git.
+
+Cause: `.dockerignore` still had
+
+```
+data/facts/*
+!data/facts/.gitkeep
+```
+
+from ADR-021's original Docker packaging, written when `data/facts/`
+really was empty and `.gitignore`-excluded. The "merge extraction/'s Fact
+output into the same graph the router walks" commit (2026-09-01) correctly
+flipped `.gitignore` to commit `data/facts/*.jsonl` on purpose ("same
+reasoning `ocr_cache/` already has - reproducibility for a judge with no
+`OPENROUTER_API_KEY`"), but never touched `.dockerignore` - so every
+Docker build since has stripped the very files that decision meant to
+ship. Not a caching issue (`ui/state.py`'s `@st.cache_resource` was
+briefly suspected, but a fresh container showed the same zero-file
+result): the facts never reached the image's build context at all.
+
+**Decision**
+
+Removed the `data/facts/*` exclusion from `.dockerignore`, with a comment
+pointing at this ADR so the same file doesn't drift from `.gitignore`
+again silently. Rebuilt (`docker compose build`) and restarted
+(`docker compose up -d`) the running container.
+
+**Verification**
+
+Real, not just reasoned about:
+- `docker run --rm delphi-check sh -c "ls /app/data/facts | wc -l"` - 0
+  before the fix, 70 after, against the same Dockerfile and build context.
+- The live container (`aiinnovationchallenge-codefest-delphi-1`, rebuilt)
+  confirmed at 70 files and `python -m graph.src.graph_store.build`
+  reporting the full 117-entity/812-edge graph, matching the host.
+- `/_stcore/health` still reports `ok` post-restart.
+
+**Why this matters beyond this one session**
+
+This is exactly the silent-failure shape `docs/failures.md` exists to
+catch: nothing errored, the container reported `healthy`, and every
+question still got a confidently-phrased, correctly-cited answer - just
+one silently missing an entire tier of evidence, indistinguishable from
+"the extraction genuinely found nothing" without inspecting the running
+container directly. Worth a `docs/failures.md` entry in its own right if
+this repo's convention is followed through on.
+
+*Status: accepted, fixed, and verified live in the actual running
+container.*
