@@ -106,6 +106,14 @@ class Graph:
     #: Field names seen in the corpus that config/relations.yaml does not map.
     #: Surfaced rather than swallowed: an unmapped field is a lost relation.
     unmapped_fields: dict[str, int] = field(default_factory=dict)
+    #: Rows whose cell resolved to the page's own subject, keyed by field
+    #: name - a self-loop, skipped rather than added (mirrors Mithil's
+    #: F-030, ported per the comparison dossier "Two Routers, One Corpus"
+    #: ss5). Counted here rather than silently dropped, the same reporting
+    #: pattern `unmapped_fields` already uses: a corpus shape this system
+    #: quietly special-cases should still be visible to whoever reads
+    #: `summary()`.
+    self_references: dict[str, int] = field(default_factory=dict)
 
     def add_node(self, node: Node) -> None:
         """Add a node, preferring a page-backed record over an edge-only one."""
@@ -165,6 +173,13 @@ class Graph:
             lines.append(f"unmapped field names : {len(self.unmapped_fields)}")
             for name, count in sorted(
                 self.unmapped_fields.items(), key=lambda x: -x[1]
+            ):
+                lines.append(f"    {name} ({count})")
+        if self.self_references:
+            total = sum(self.self_references.values())
+            lines.append(f"self-reference rows  : {total} (skipped)")
+            for name, count in sorted(
+                self.self_references.items(), key=lambda x: -x[1]
             ):
                 lines.append(f"    {name} ({count})")
         return "\n".join(lines)

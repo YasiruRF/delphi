@@ -1,8 +1,24 @@
 """Match a question to a graph walk, deterministically, escalating only what
 does not fit (Architecture.md SS4.2, SS4.4).
 
-WHY THIS DOES NOT TRY TO SEQUENCE RELATIONS FROM WORD ORDER
--------------------------------------------------------------
+THREE TIERS, EACH RUNNING ONLY IF THE ONE BEFORE IT DECLINES
+--------------------------------------------------------------
+Revised 2026-09-08 (comparison dossier "Two Routers, One Corpus"): a
+sister project ("Ashen Era Archive Assistant") ran this module's own
+cue-based routing - everything below the template-tier call at the top of
+`route_question` - against a 55-question blind set neither team had seen
+while building either router. It routed 61% of the time but was right only
+40% of the time it fired, and its dominant failure was stopping one hop
+short and confidently citing the intermediate node as the answer - exactly
+the failure class this whole project exists to prevent. The sister
+project's own hand-written templates, tried first and falling back to
+cue-matching only on a miss, measured 91% precision. `graph/src/query/
+templates.py` ports that structure: `route_question` now tries three named
+question shapes first, and only reaches the cue-based body below on a
+template miss.
+
+WHY THE CUE-BASED TIER DOES NOT SEQUENCE RELATIONS FROM WORD ORDER
+---------------------------------------------------------------------
 The obvious design reads the question left to right and assumes relation
 words appear in hop order. That is wrong on the worked example this project
 is built around: "Which accord was ultimately won by the faction of which
@@ -11,7 +27,7 @@ Ederon Fellgard is a member?" states `victor_of` ("won by") *before*
 one. English relative clauses invert the order routinely; a sequencer keyed
 on text position would get this specific, central example wrong.
 
-So this router does not sequence at all. It runs the existing bounded search
+So this tier does not sequence at all. It runs the existing bounded search
 (`traverse.find_paths`, already returns every alternate route) from the
 resolved start entity, then keeps only paths whose edges are *all* relations
 the question's own words name somewhere - order-independent by construction.
@@ -25,103 +41,41 @@ WHAT ESCALATES, AND WHAT NEVER DOES
 Per Architecture.md SS4.2: a model may help identify a starting entity or a
 relation a template does not match. It never walks the graph and never
 picks between candidates - `traverse.find_paths`,
-`trust.conflicts.find_relational_conflicts`, and the tie-break here do all
-of that, deterministically, exactly as built for those two purposes already.
-Every escalation is recorded on the result (`escalated`, `escalation_model`)
-so a report can count what fraction of questions needed one.
+`trust.conflicts.find_relational_conflicts`, and `cue_support.finalize`'s
+tie-break do all of that, deterministically, exactly as built for those two
+purposes already. Every escalation is recorded on the result (`escalated`,
+`escalation_model`) so a report can count what fraction of questions needed
+one. A strong local near-miss on an unresolved entity
+(`graph/src/entity_resolution/near_miss.py`) is reported before any model
+is asked, so a typo no longer has to cost a model call to be caught.
 """
 
 from __future__ import annotations
 
 import logging
 import pathlib
-import re
-from collections import defaultdict
-from dataclasses import dataclass
 
+from graph.src.entity_resolution import near_miss
 from graph.src.entity_resolution.disambiguate import (
     EntityMention,
     disambiguate,
     find_entity_mentions,
-    question_tokens,
 )
 from graph.src.graph_store.build import RelationMap, load_relation_map
 from graph.src.graph_store.schema import Graph
+from graph.src.query.cue_support import (
+    RouterResult,
+    cued_relations,
+    finalize,
+    relation_cues,
+)
+from graph.src.query.templates import route_by_template
 from graph.src.query.traverse import Path, find_paths
-from graph.src.trust.conflicts import RelationalConflict, find_relational_conflicts
+from graph.src.trust.conflicts import find_relational_conflicts
 
 _LOGGER = logging.getLogger(__name__)
 
 MAX_HOPS = 3
-
-#: Prepositions/articles/auxiliaries that would otherwise pollute every
-#: relation's cue set (nearly every field name contains "of" or "by").
-_CUE_STOPWORDS = frozenset(
-    {"of", "by", "in", "at", "the", "a", "an", "to", "is", "was", "are", "were",
-     "for", "has", "have", "on", "and", "or"}
-)
-
-_NON_ALNUM = re.compile(r"[^a-z0-9\s]+")
-
-#: Suffixes stripped to connect regular verb/noun forms config/relations.yaml
-#: only spells one of - "wields"/"wielded", "rules"/"ruling", etc. - without
-#: a general stemming library. Only applied down to a 3-character floor, so
-#: short cue words are never hollowed out.
-_STRIPPABLE_SUFFIXES = ("ing", "ed", "es", "s")
-
-#: One measured, irregular gap: config/relations.yaml's only victor_of
-#: vocabulary is "victor" (field names) and "won" (from the inverse
-#: `won_by`) - neither shares a strippable suffix with "win", and 1b_022
-#: asks "...ultimately win?". This is English irregular-verb knowledge
-#: applied to the relation vocabulary generally, not a per-question special
-#: case - extend only alongside a similarly measured gap.
-_IRREGULAR_VERBS = {"win": "won", "wins": "won", "winning": "won"}
-
-
-def _normalize_cue_word(word: str) -> str:
-    if word in _IRREGULAR_VERBS:
-        return _IRREGULAR_VERBS[word]
-    for suffix in _STRIPPABLE_SUFFIXES:
-        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
-            return word[: -len(suffix)]
-    return word
-
-
-def _cue_tokens(*names: str) -> set[str]:
-    out: set[str] = set()
-    for name in names:
-        for word in _NON_ALNUM.sub(" ", name.lower()).split():
-            if word not in _CUE_STOPWORDS:
-                out.add(_normalize_cue_word(word))
-    return out
-
-
-def relation_cues(relations: RelationMap) -> dict[str, set[str]]:
-    """relation name -> cue words, built entirely from config/relations.yaml.
-
-    Sources per relation: the relation's own name, its inverse's name, and
-    every field name (forward and reverse) mapped to it. This is the same
-    config the graph builder reads, so a relation's recognised vocabulary
-    here can never drift from what edges the graph actually has.
-    """
-    fields_by_relation: dict[str, list[str]] = defaultdict(list)
-    for field_name, relation in relations.forward.items():
-        fields_by_relation[relation].append(field_name)
-    for field_name, relation in relations.reverse.items():
-        fields_by_relation[relation].append(field_name)
-
-    cues: dict[str, set[str]] = {}
-    for relation, fields in fields_by_relation.items():
-        inverse = relations.inverses.get(relation, relation)
-        cues[relation] = _cue_tokens(relation, inverse, *fields)
-    return cues
-
-
-def cued_relations(cues: dict[str, set[str]], question: str) -> set[str]:
-    """Every relation with at least one cue word present in the question."""
-    tokens = {_normalize_cue_word(t) for t in question_tokens(question)}
-    return {relation for relation, words in cues.items() if tokens & words}
-
 
 _RELATION_DISAMBIGUATION_PROMPT = """Which of these relations, if any, does the question below ask about?
 Reply with a comma-separated list of exact relation names from the list, character for character, or the single word NONE if none apply.
@@ -164,42 +118,6 @@ def _escalate_relation(
     else:
         _LOGGER.info("Model %s named nothing usable", model)
     return valid, model
-
-
-@dataclass(frozen=True)
-class RouterResult:
-    """Everything the answer writer needs, already verified.
-
-    status:
-        answered            - exactly one end-node survived, possibly reached
-                               by more than one corroborating path.
-        any_of               - more than one end-node survived the tie-break;
-                               genuinely ambiguous, not a routing failure.
-        not_found            - a start entity and relation(s) were identified,
-                               but no path reaches an answer (or every
-                               candidate was excluded as a same-tier denial).
-        unresolved_entity    - no known entity could be matched, even after
-                               escalation.
-        profile              - an entity resolved but no relation was named
-                               or inferable ("Who is X?") - every fact
-                               touching that entity, both directions, for
-                               the answer writer to select from and phrase.
-                               See `_profile_result` and ADR-023. Replaces
-                               what would otherwise be `unresolved_relation`
-                               for this one shape - a relation genuinely
-                               unmatched after an entity IS asking about a
-                               specific chain still reports that honestly;
-                               this only fires when no relation was cued at
-                               all.
-    """
-
-    status: str
-    start: EntityMention | None
-    paths: tuple[Path, ...]
-    conflicts: tuple[RelationalConflict, ...]
-    cued: tuple[str, ...]
-    escalated: bool = False
-    escalation_model: str | None = None
 
 
 def _no_consecutive_repeat(path: Path) -> bool:
@@ -249,6 +167,11 @@ def _select_candidates(cued_paths: list[Path]) -> list[Path]:
     shortest-first, but the coverage score has to be computed first because
     a *longer* path can tie a shorter one's coverage (as in the example)
     without a plain length comparison ever noticing.
+
+    This is also the single component the sister-project comparison
+    (comparison dossier "Two Routers, One Corpus") measured as load-bearing:
+    ablating it collapsed their ported copy's correct answers from 12 to 2
+    on a 55-question blind set. It stays exactly as written here.
     """
     if not cued_paths:
         return []
@@ -332,10 +255,37 @@ def route_question(
     """
     escalated = False
     escalation_model: str | None = None
+    relations = load_relation_map()
+
+    _LOGGER.info("Trying the template tier: %r", question)
+    templated = route_by_template(
+        graph, question, corpus_root=corpus_root, relation_map=relations
+    )
+    if templated is not None:
+        _LOGGER.info(
+            "Template tier resolved to status %r - skipping cue-based routing",
+            templated.status,
+        )
+        return templated
+    _LOGGER.info(
+        "No template matched (or a match did not cover the whole question) - "
+        "falling back to cue-based routing"
+    )
 
     _LOGGER.info("Resolving entity mention(s) in: %r", question)
     mentions = find_entity_mentions(graph, question)
     if not mentions:
+        near = near_miss.best_near_miss(question, graph)
+        if near:
+            _LOGGER.info(
+                "No exact entity match, but a local near-miss exists (top: "
+                "%s at %.3f) - reporting it without spending a model call",
+                near[0].name,
+                near[0].similarity,
+            )
+            return RouterResult(
+                "ambiguous_entity", None, (), (), (), False, None, candidates=near
+            )
         try:
             result = disambiguate(graph, question, pool=pool)
         except RuntimeError as error:
@@ -371,7 +321,6 @@ def route_question(
         )
 
     start = mentions[0]
-    relations = load_relation_map()
     cues = relation_cues(relations)
     cued = cued_relations(cues, question)
     if cued:
@@ -419,92 +368,8 @@ def route_question(
         len(candidates),
     )
 
-    touched = {start.key} | {n for p in all_paths for n in p.nodes}
-    all_conflicts = find_relational_conflicts(graph, corpus_root)
-    conflicts = tuple(
-        c for c in all_conflicts if c.entity in touched or c.excluded_target in touched
-    )
-    excluded_pairs = {
-        (c.entity, c.excluded_target) for c in conflicts if c.status in ("excluded", "denies")
-    }
-    if conflicts:
-        _LOGGER.info(
-            "Same-tier conflict check found %d relevant finding(s): %s",
-            len(conflicts),
-            [
-                f"{c.entity} -> {c.excluded_target} ({c.status})"
-                for c in conflicts
-            ],
-        )
-
-    def is_excluded(path: Path) -> bool:
-        return any((e.source, e.target) in excluded_pairs for e in path.edges)
-
-    surviving = [p for p in candidates if not is_excluded(p)]
-    if excluded_pairs:
-        _LOGGER.info(
-            "%d of %d candidate path(s) survive same-tier exclusion",
-            len(surviving),
-            len(candidates),
-        )
-
-    if not surviving:
-        _LOGGER.info("No candidate path survives - status: not_found")
-        return RouterResult(
-            "not_found", start, tuple(candidates), conflicts, tuple(cued), escalated, escalation_model
-        )
-
-    ends: dict[str, list[Path]] = defaultdict(list)
-    for p in surviving:
-        ends[p.end].append(p)
-
-    if len(ends) == 1:
-        winning = next(iter(ends.values()))
-        _LOGGER.info("Exactly one end node survived - status: answered")
-        return RouterResult(
-            "answered", start, tuple(winning), conflicts, tuple(cued), escalated, escalation_model
-        )
-
-    _LOGGER.info(
-        "%d distinct end nodes survived - breaking the tie with the "
-        "question's own wording",
-        len(ends),
-    )
-
-    # MEASURED BUG: question_tokens() (unlike this stopword filter) keeps
-    # "the" verbatim, on purpose - several corpus names carry it as a title,
-    # not an article ("Cerys Sablewood the Ashen"), and dropping it broke
-    # resolving those names (see disambiguate.question_tokens's docstring).
-    # But that same "the" is also just grammatical scaffolding in most
-    # questions ("the faction that..."), and several *different* people in
-    # this corpus happen to carry a "the X" epithet of their own ("Corvus
-    # Hollowmere the Pale", "Maelis Harrowick the Pale"). Scoring tie-break
-    # overlap on raw tokens let "the" alone tip the 1b_006 tie-break toward
-    # those two, collapsing a genuine 14-way any_of to 2 - a coincidental
-    # grammatical match, not a real answer to what the question asked.
-    # Stopwords are filtered here, at the tie-break only, using the same
-    # list relation-cue matching already excludes them with.
-    q_tokens = {t for t in question_tokens(question) if t not in _CUE_STOPWORDS}
-    scored = []
-    for end_key, ps in ends.items():
-        name = graph.nodes[end_key].name if end_key in graph.nodes else end_key
-        name_tokens = {t for t in question_tokens(name) if t not in _CUE_STOPWORDS}
-        overlap = len(name_tokens & q_tokens)
-        scored.append((overlap, ps))
-
-    max_overlap = max(score for score, _ in scored)
-    winners = [ps for score, ps in scored if score == max_overlap]
-
-    if len(winners) == 1:
-        _LOGGER.info("Tie-break resolved to a single end node - status: answered")
-        return RouterResult(
-            "answered", start, tuple(winners[0]), conflicts, tuple(cued), escalated, escalation_model
-        )
-
-    all_winning_paths = tuple(p for ps in winners for p in ps)
-    _LOGGER.info(
-        "Tie-break left %d end node(s) genuinely tied - status: any_of", len(winners)
-    )
-    return RouterResult(
-        "any_of", start, all_winning_paths, conflicts, tuple(cued), escalated, escalation_model
+    return finalize(
+        graph, corpus_root, question, relations, start,
+        touched_paths=all_paths, candidates=candidates, cued=tuple(cued),
+        escalated=escalated, escalation_model=escalation_model,
     )

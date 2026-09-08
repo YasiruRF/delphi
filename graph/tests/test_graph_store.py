@@ -435,3 +435,24 @@ def test_every_hop_carries_auditable_provenance(graph):
         assert edge.document and edge.field_name and edge.raw and edge.template
         assert edge.row >= 0 and edge.tier >= 1
         assert edge.document in edge.why()
+
+
+# --------------------------------------------------------------------------
+# Self-reference hardening (mirrors Mithil's F-030; comparison dossier
+# "Two Routers, One Corpus" ss5)
+# --------------------------------------------------------------------------
+
+
+def test_no_edge_is_ever_a_self_loop(graph):
+    """A row that resolves to the page's own subject must never become an
+    edge - a self-loop is not a relation, and a same-tier conflict check or
+    a traversal that trusted one could produce a nonsensical citation."""
+    assert all(edge.source != edge.target for edge in graph.edges)
+
+
+def test_self_reference_rows_are_counted_when_they_occur(graph):
+    """Whether or not this corpus currently has any (self.references is a
+    dict, possibly empty) - the count must be a non-negative int per field
+    name, never a silently dropped fact. See Graph.summary()'s reporting."""
+    assert isinstance(graph.self_references, dict)
+    assert all(isinstance(count, int) and count >= 0 for count in graph.self_references.values())

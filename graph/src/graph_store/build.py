@@ -243,6 +243,17 @@ def build_graph(
 
             for reference in references:
                 target_key = canonical_key(reference.target)
+                if target_key == subject_key:
+                    # A row that resolves to the page's own subject - a
+                    # self-loop, not a relation (mirrors Mithil's measured
+                    # F-030; see comparison dossier "Two Routers, One
+                    # Corpus" ss5). Skipped rather than added, and counted
+                    # so the corpus fact stays visible in Graph.summary()
+                    # rather than silently dropped.
+                    graph.self_references[field_name] = (
+                        graph.self_references.get(field_name, 0) + 1
+                    )
+                    continue
                 graph.add_node(
                     Node(
                         key=target_key,

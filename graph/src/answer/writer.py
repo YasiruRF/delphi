@@ -173,6 +173,27 @@ def write_answer(
     """
     names = {key: node.name for key, node in graph.nodes.items()}
 
+    if result.status == "ambiguous_entity":
+        # A local, deterministic near-miss (graph/src/entity_resolution/
+        # near_miss.py) - reported with its similarity score, never picked
+        # automatically (ADR-011's rule applied here too), and phrased
+        # without a model since there is no verified chain to guard a
+        # prompt around.
+        _LOGGER.info(
+            "Router found a near-miss entity, not an exact match - "
+            "phrasing the suggestion deterministically, no model call"
+        )
+        suggestions = ", ".join(
+            f"{c.name} ({c.similarity:.3f})" for c in result.candidates
+        )
+        text = (
+            f"That name is not in the archive. Closest match"
+            f"{'es' if len(result.candidates) != 1 else ''}: {suggestions}. "
+            "Resolution is exact-match only and never picks a winner - "
+            "retry with the exact name."
+        )
+        return AnswerResult(result.status, text, "none", None, (), ())
+
     if result.status in _STATUS_MESSAGE:
         _LOGGER.info(
             "Router status %r has no chain to phrase - nothing to send to a model",
