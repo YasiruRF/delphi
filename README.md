@@ -100,9 +100,13 @@ python -m eval.completeness                  # 0 recall defects across the 9 sco
 Ask a real question, with a UI, once the graph/answer setup above is installed:
 
 ```
-pip install -r ui/requirements.txt
-streamlit run ui/app.py --server.port=8000   # http://localhost:8000
+python -m ui.server --port 8000   # http://localhost:8000
 ```
+
+`ui/` is stdlib `http.server` since 2026-09-08 (comparison dossier "Two
+Routers, One Corpus", ported from a sister project's design) - no
+framework, no third-party package, `ui/requirements.txt` is intentionally
+empty.
 
 No `OPENROUTER_API_KEY` required to try it — without one, answers fall back
 to a deterministic templated sentence built from the same verified evidence

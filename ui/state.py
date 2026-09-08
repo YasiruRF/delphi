@@ -1,24 +1,24 @@
 """The one cached, process-wide graph build.
 
-`st.cache_resource` caches per decorated-function-identity - two separately
-defined `def get_graph(): return build_graph()` functions (one per page
-file) would each get their own cache entry and the graph would be built
-twice, once per page. Defining it once, here, and importing it from both
-`ui/app.py` and `ui/pages/1_Graph.py` is what keeps the build to once per
-process, same guarantee the retired Flask `get_graph()` gave via a plain
-module-level global (Architecture.md SS3.6: 267 edges needs no precomputed
-shortcut, and rebuilding per request/page would be pure waste on top of
-that).
+**Rewritten 2026-09-08** (comparison dossier "Two Routers, One Corpus" ss4):
+was `st.cache_resource` under Streamlit; `ui/server.py` now builds one
+`Engine` per process and holds the graph as a plain attribute, so this
+module is just the shared entry point both the server and any script/test
+that wants the same graph without rebuilding it should call. A plain
+module-level cache (not a class attribute) keeps that guarantee even if
+something outside `Engine` calls `get_graph()` directly.
 """
 
 from __future__ import annotations
 
-import streamlit as st
-
 from graph.src.graph_store.build import build_graph
 from graph.src.graph_store.schema import Graph
 
+_graph: Graph | None = None
 
-@st.cache_resource(show_spinner="Building the knowledge graph...")
+
 def get_graph() -> Graph:
-    return build_graph()
+    global _graph
+    if _graph is None:
+        _graph = build_graph()
+    return _graph

@@ -2245,3 +2245,127 @@ this repo's convention is followed through on.
 
 *Status: accepted, fixed, and verified live in the actual running
 container.*
+
+---
+
+## ADR-027 — Templates-first routing, deterministic near-miss reporting, self-reference hardening, and a stdlib UI
+
+**Context**
+
+A sister project, Mithil's "Ashen Era Archive Assistant"
+(`github.com/mithilyr/CODEFEST---AI-Challenge`), ran this project's actual
+router code (`graph/src/query/router.py`, as it stood before this ADR) as
+one arm of a controlled comparison against their own four hand-written
+templates, on a 55-question set neither team had seen while building
+either router (`eval/robustness/routing_robustness_v1.json`-equivalent on
+their side, frozen with a recorded hash before either router ran). Full
+write-up: their `comparison/REPORT.md`, summarised for this repo in a
+dossier ("Two Routers, One Corpus") produced 2026-09-08.
+
+The measured numbers: this project's cue-based router (their "arm B")
+routed 30 of 49 answerable questions (61%) but was correct only 12 of
+those 30 (40% precision). Their own four templates ("arm A") routed only
+11 of 49 (22%) but were correct 10 of 11 (91% precision). The dominant
+failure in arm B, 7 of 18 wrong routes, was stopping one hop short and
+confidently citing the intermediate node as the answer - a structurally
+perfect, fully cited, wrong answer, with no signal in the output that
+anything went wrong. That is the exact failure class `AGENT.md` and
+`Architecture.md` name as the one this whole design exists to prevent.
+Their own shipped hybrid (templates first, cue-matching as fallback)
+answered 17 correctly with 26 complete-evidence retrievals - better than
+either single tier alone.
+
+Three narrower findings from the same comparison, each independently
+actionable:
+
+1. Entity resolution here escalated straight to an LLM call the moment an
+   exact match failed, with no numeric near-miss ever shown - every typo
+   cost a model call and a person got no feedback about *why* their
+   question was declined.
+2. Their graph-build tracked a corpus shape (`self_references`, a
+   row resolving to the page's own subject) this project's build did not
+   check for at all - confirmed by direct inspection, not assumed.
+3. Their whole demo surface is stdlib `http.server` with a hand-rolled,
+   dependency-free static SVG graph - no Streamlit, no pyvis, no CDN
+   fetch. `AGENT.md`'s own "reach for the simplest thing the measured
+   corpus shape actually requires" principle applies here as much as it
+   does to the graph-database/embedding-matching/query-translation
+   decisions ADR-017 already made this way.
+
+**Decision**
+
+1. **`graph/src/query/templates.py`** (new): three hard-coded templates
+   (`lair_dominion`, `relic_custody`, `victory_membership`), tried before
+   the existing cue-based body in `route_question`. A fourth Mithil
+   template needs no port - the existing `len(mentions) >= 2` two-entity
+   path search already covers it generically.
+2. **`graph/src/query/cue_support.py`** (new): the relation-cue vocabulary,
+   the question-wording tie-break, and a shared `finalize()` tail,
+   extracted from the old `router.py` so both the template tier and the
+   cue tier apply the same same-tier-conflict exclusion and the same new
+   guard: **`unconsumed_relations()`** (ported as Mithil's "F-031") declines
+   a candidate answer that leaves out a relation the question names
+   unambiguously, rather than returning it - the direct, measured fix for
+   the dominant failure above. `RouterResult` moved here too (router.py
+   re-exports it; no caller needs to change).
+3. **`graph/src/entity_resolution/near_miss.py`** (new): a deterministic
+   `difflib`-based near-miss scan (ADR-011's rule intact - never picks a
+   winner, only ever produces candidates for a person to read), tried
+   before the existing model-based `disambiguate()` escalation. New
+   `RouterResult` status `ambiguous_entity`, phrased without a model in
+   `graph/src/answer/writer.py`.
+4. **`graph/src/graph_store/{schema,build}.py`**: a row whose cell resolves
+   to the page's own subject is now skipped and counted in the new
+   `Graph.self_references`, mirroring Mithil's finding, instead of
+   silently becoming a self-loop edge.
+5. **`ui/`** rewritten on stdlib `http.server` (`server.py`, `render.py`,
+   `view.py`, `graph_view.py`), replacing Streamlit/pyvis entirely -
+   `ui/requirements.txt` is now empty. The graph page is a self-contained,
+   deterministically laid-out static SVG (no JavaScript, no CDN). One
+   deliberate regression, not a silent one: the processing trace can no
+   longer stream live mid-request (no server-push in stdlib
+   `http.server`), so it renders as a static block once the answer is
+   ready - `ui/log_capture.py`'s capture mechanism is unchanged, only how
+   its output reaches the page.
+
+**Verification**
+
+- 190 tests pass across `extraction/`, `graph/`, `shared/` after the
+  router/graph-store changes (73 new or changed), including every
+  pre-existing `graph/tests/test_router.py`/`test_graph_store.py` case
+  unchanged in observable behaviour - traced by hand for each one that a
+  template now answers instead of the cue tier, then confirmed by running
+  the suite rather than trusting the trace.
+- New `graph/tests/test_templates.py` and `test_near_miss.py` cover each
+  template directly, the F-031 guard actually declining a narrower match
+  (and the full router still reaching an honest decline afterward, not a
+  crash), and the near-miss path never calling an injected model pool that
+  raises if invoked.
+- New `ui/tests/test_server.py` runs the real `ThreadingHTTPServer` on an
+  ephemeral port and makes real HTTP requests - the worked example
+  (Ederon Fellgard -> The Leaden Accord, Purge-of-Blackport conflict
+  surfaced) answers end to end. `ui/tests/test_view.py`/`test_render.py`
+  enforce the same import-boundary discipline Mithil's own UI tests do
+  (`view.py` may only import the two result types it adapts; `render.py`
+  may import nothing from `graph.src.*` at all).
+
+**What this does not change**
+
+Delphi's own advantage the comparison surfaced - the graph is nearly 3x
+denser than Mithil's (812 vs. 265 edges) because AI-read prose facts are
+merged in as real edges, not just corroboration - is untouched. This ADR
+ports Mithil's *measured wins*; it does not adopt their choice to keep the
+graph wiki-only.
+
+**Not done in this pass**
+
+Direction-override detection (a cell's own verb wording overruling the
+field name's declared direction - Mithil's other hardening item) was
+considered and deliberately skipped: building a safe verb-to-relation
+cross-check without Mithil's own implementation to compare against risked
+false-flipping a real edge on a guess rather than a measurement. Tracked
+as a follow-up, not silently dropped - see `docs/TODO.md` and the
+corresponding GitHub issue.
+
+*Status: accepted and implemented; 190 tests pass on the router/graph-store
+side, the UI rewrite verified against a real running server.*

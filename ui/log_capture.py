@@ -48,11 +48,14 @@ def capture(
 ) -> Iterator[list[str]]:
     """Capture every graph.*/shared.*/ui.* INFO+ record into `sink`.
 
-    `on_line`, if given, runs synchronously after each record is appended -
-    a Streamlit caller can repaint a placeholder from it and get a live
-    terminal, since a log line lands the moment the code that produced it
-    runs (including mid-way through a slow network call to a phrasing
-    model), not only once the whole question has finished processing.
+    `on_line`, if given, runs synchronously after each record is appended.
+    Not used by `ui/server.py` since the 2026-09-08 move to stdlib
+    `http.server` (comparison dossier "Two Routers, One Corpus" ss4) -
+    a plain request/response cycle has no server-push to repaint with, so
+    the trace is read from `sink` once the whole question has finished and
+    rendered as a static block instead. The callback stays available for
+    any caller that *can* repaint live (the retired Streamlit `app.py` used
+    it this way, and a future UI could again).
 
     Removes the handler and restores each logger's prior level when the
     with-block exits, so a handler never survives past the one question it

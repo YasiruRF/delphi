@@ -1,28 +1,36 @@
-"""Renders the whole built graph as a self-contained, interactive HTML
-fragment (pyvis, wrapping vis-network) for embedding via
-`st.components.v1.html`.
+"""Renders the whole built graph as a self-contained static SVG - no
+JavaScript, no CDN, nothing fetched at render time.
 
-Owned entirely by ui/, not graph_store - serialising the graph for one
-particular JS visualisation library is a rendering concern, not a graph
-concern (ui/README.md's own stated boundary; unchanged by the Flask ->
-Streamlit switch, ADR-025). This replaces the retired
-`ui/templates/graph.html` Jinja/vis-network template - same colors, same
-"freeze physics once the layout settles" behaviour, same hover citations
-and directed arrows, same search-and-focus box - pyvis just generates the
-vis-network JS instead of it being hand-written here.
+**Rewritten 2026-09-08**, replacing the pyvis/vis-network version (comparison
+dossier "Two Routers, One Corpus" ss4): ported from Mithil's ("Ashen Era
+Archive Assistant") `src/ui/graphview.py`. Their own stated reason is the one
+that mattered here too - the competition requires every team member to
+explain and modify any part of the submission on demand, and a
+CDN-fetched JS library nobody on this project wrote does not clear that bar
+the way a hand-rolled ~100-line force-directed layout does. It also removes
+the one place `ui/` needed a live network fetch (pyvis's `cdn_resources="remote"`)
+to render at all.
+
+Still owned entirely by `ui/`, not `graph_store` - serialising the graph for
+one particular picture is a rendering concern (`ui/README.md`'s own stated
+boundary, unchanged by this rewrite).
+
+Layout is a plain Fruchterman-Reingold force-directed simulation, seeded
+deterministically from each node's own key (not an RNG) so the picture is
+byte-identical on every run - a report screenshot has to match what a judge
+sees live, and a random layout would not guarantee that.
 """
 
 from __future__ import annotations
 
-import json
-
-from pyvis.network import Network
+import hashlib
+import math
+from dataclasses import dataclass
 
 from graph.src.graph_store.schema import Graph
 
-#: vis-network's built-in node coloring reads a "group" string per node -
-#: these keys match Node.entity_type exactly (graph/src/graph_store/schema.py's
-#: own comment: "character | faction | location | creature | conflict |
+#: Matches Node.entity_type exactly (graph/src/graph_store/schema.py's own
+#: comment: "character | faction | location | creature | conflict |
 #: artifact | None"), plus "unknown" for the ~third of nodes that are
 #: edge-only (mentioned as a link target, no wiki page of their own).
 ENTITY_TYPE_COLORS = {
@@ -35,132 +43,172 @@ ENTITY_TYPE_COLORS = {
     "unknown": "#8a8172",
 }
 
-#: pyvis names its network variable "network" in the generated JS,
-#: unconditionally - not a public API, but stable enough across pyvis
-#: releases to anchor two string edits: freezing physics once the layout
-#: settles, and wiring up the search box below. If a future pyvis version
-#: renames it, `test_graph_view.py`'s HTML-content assertions catch it.
-_NETWORK_CTOR = "network = new vis.Network(container, data, options);"
-
-_FREEZE_SNIPPET = (
-    _NETWORK_CTOR
-    + "\n                  "
-    + "network.once('stabilizationIterationsDone', "
-    + "function () { network.setOptions({ physics: false }); });"
-)
-
-_SEARCH_BAR_HTML = """
-<div style="padding: 0.5rem 0.75rem; font-family: sans-serif;">
-  <input id="delphi-search" type="text" placeholder="Find an entity by name..."
-         autocomplete="off"
-         style="font-size: 0.9rem; padding: 0.3rem 0.6rem; border: 1px solid #d8cfbe;
-                border-radius: 4px; width: 16rem;">
-</div>
-"""
-
-_SEARCH_JS = """
-              var searchBox = document.getElementById('delphi-search');
-              if (searchBox) {
-                searchBox.addEventListener('input', function () {
-                  var q = searchBox.value.trim().toLowerCase();
-                  if (!q) { return; }
-                  var hit = nodes.get().find(function (n) {
-                    return n.label.toLowerCase().includes(q);
-                  });
-                  if (hit) {
-                    network.selectNodes([hit.id]);
-                    network.focus(hit.id, {scale: 1.3, animation: {duration: 400}});
-                  }
-                });
-              }
-"""
-
-_VIS_OPTIONS = {
-    "nodes": {"shape": "dot", "size": 12, "font": {"size": 12, "color": "#1c1a17"}},
-    "edges": {
-        "arrows": {"to": {"enabled": True, "scaleFactor": 0.5}},
-        "font": {"size": 9, "color": "#8a8172", "strokeWidth": 0, "align": "middle"},
-        "color": {"color": "#c9bfae", "highlight": "#7a3b2e"},
-        "smooth": {"type": "continuous"},
-    },
-    "physics": {
-        "solver": "forceAtlas2Based",
-        "forceAtlas2Based": {
-            "gravitationalConstant": -60,
-            "springLength": 90,
-            "avoidOverlap": 0.6,
-        },
-        "stabilization": {"iterations": 200},
-    },
-    "interaction": {"hover": True, "tooltipDelay": 120},
-}
+WIDTH = 1100
+HEIGHT = 760
+ITERATIONS = 200
 
 
-def _node_title(node) -> str:
-    group = node.entity_type or "unknown"
-    page_line = (
-        f"\n{node.page}"
-        if node.page
-        else "\n(no wiki page of its own - mentioned as a link target)"
+@dataclass
+class Point:
+    x: float
+    y: float
+
+
+def _seeded_position(key: str) -> Point:
+    """A deterministic starting position derived from `key`'s own hash,
+    not an RNG - the same graph always lays out to the same picture."""
+    digest = hashlib.sha256(key.encode("utf-8")).digest()
+    angle = (int.from_bytes(digest[:4], "big") / 0xFFFFFFFF) * 2 * math.pi
+    radius = 0.25 + (int.from_bytes(digest[4:8], "big") / 0xFFFFFFFF) * 0.7
+    return Point(
+        WIDTH / 2 + math.cos(angle) * radius * WIDTH * 0.42,
+        HEIGHT / 2 + math.sin(angle) * radius * HEIGHT * 0.42,
     )
-    return f"{node.name} ({group}){page_line}"
 
 
-def build_graph_html(graph: Graph, *, height: str = "720px") -> str:
-    """The whole graph as a self-contained HTML fragment, all nodes and edges.
+def layout(graph: Graph, iterations: int = ITERATIONS) -> dict[str, Point]:
+    """Fruchterman-Reingold force-directed layout over every node the graph
+    has, edge-only nodes included.
 
-    No sampling, no "top N by degree" trimming - every node in `graph.nodes`
-    and every edge in `graph.edges` is added. Edges are directed (arrows on),
-    labeled by relation, hoverable for their source citation, and dashed
-    whenever the edge's own assertion is not a plain "asserts" (the
-    corpus's "Secretly sells intelligence to [[X]]" cells, in practice - a
-    same-tier *denial* like the measured Cartel/Purge one is a structural
-    finding `graph/src/trust/conflicts.py` layers on top of otherwise-
-    asserted edges, not an edge attribute).
+    `k` (the ideal inter-node distance) is the textbook `sqrt(area/n)`
+    scaled by a measured `0.5` factor - the unscaled textbook value crowds
+    a large minority of nodes against the canvas boundary at this graph's
+    density; `0.5` was swept against 0.35/0.65/0.8 and keeps almost nothing
+    pinned to the edge (regression-tested in `ui/tests/test_graph_view.py`).
     """
-    net = Network(
-        height=height,
-        width="100%",
-        directed=True,
-        cdn_resources="remote",
-        bgcolor="#faf6ef",
-        font_color="#1c1a17",
+    keys = sorted(graph.nodes)
+    positions = {key: _seeded_position(key) for key in keys}
+    if not keys:
+        return positions
+
+    area = WIDTH * HEIGHT
+    k = math.sqrt(area / len(keys)) * 0.5
+    temperature = WIDTH / 8
+    adjacency = [
+        (e.source, e.target)
+        for e in graph.edges
+        if e.source in positions and e.target in positions
+    ]
+
+    for _ in range(iterations):
+        disp = {key: Point(0.0, 0.0) for key in keys}
+
+        for i, a in enumerate(keys):
+            for b in keys[i + 1 :]:
+                dx = positions[a].x - positions[b].x
+                dy = positions[a].y - positions[b].y
+                distance = max(math.hypot(dx, dy), 0.01)
+                force = (k * k) / distance
+                ux, uy = dx / distance, dy / distance
+                disp[a].x += ux * force
+                disp[a].y += uy * force
+                disp[b].x -= ux * force
+                disp[b].y -= uy * force
+
+        for source, target in adjacency:
+            dx = positions[source].x - positions[target].x
+            dy = positions[source].y - positions[target].y
+            distance = max(math.hypot(dx, dy), 0.01)
+            force = (distance * distance) / k
+            ux, uy = dx / distance, dy / distance
+            disp[source].x -= ux * force
+            disp[source].y -= uy * force
+            disp[target].x += ux * force
+            disp[target].y += uy * force
+
+        for key in keys:
+            p = positions[key]
+            disp[key].x += (WIDTH / 2 - p.x) * 0.03
+            disp[key].y += (HEIGHT / 2 - p.y) * 0.03
+
+        for key in keys:
+            d = disp[key]
+            magnitude = max(math.hypot(d.x, d.y), 0.01)
+            step = min(magnitude, temperature)
+            p = positions[key]
+            p.x = min(WIDTH - 60, max(60, p.x + (d.x / magnitude) * step))
+            p.y = min(HEIGHT - 40, max(40, p.y + (d.y / magnitude) * step))
+
+        temperature = max(temperature * 0.95, 0.5)
+
+    return positions
+
+
+def _escape(text: str) -> str:
+    return (
+        text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
     )
 
-    for node in graph.nodes.values():
-        group = node.entity_type or "unknown"
-        net.add_node(
-            node.key,
-            label=node.name,
-            group=group,
-            title=_node_title(node),
-            color=ENTITY_TYPE_COLORS.get(group, ENTITY_TYPE_COLORS["unknown"]),
-        )
+
+def render_svg(graph: Graph, positions: dict[str, "Point"] | None = None) -> str:
+    """The whole graph as one self-contained `<svg>` string - every node,
+    every edge, arrows omitted (undirected-looking lines read better at
+    this density than 265+ arrowheads would), hoverable `<title>` citations,
+    no sampling or "top N by degree" trimming.
+    """
+    if positions is None:
+        positions = layout(graph)
+
+    parts = [
+        f'<svg viewBox="0 0 {WIDTH} {HEIGHT}" width="100%" '
+        'xmlns="http://www.w3.org/2000/svg" role="img" '
+        f'aria-label="The Delphi knowledge graph: {len(graph.nodes)} entities, '
+        f'{len(graph.edges)} edges">',
+        f"<rect width=\"{WIDTH}\" height=\"{HEIGHT}\" fill=\"#faf6ef\"/>",
+        "<g stroke=\"#c9bfae\" stroke-width=\"0.8\" opacity=\"0.75\">",
+    ]
 
     for edge in graph.edges:
-        net.add_edge(
-            edge.source,
-            edge.target,
-            label=edge.relation,
-            title=f"{edge.document} - {edge.field_name} (row {edge.row}): {edge.raw}",
-            dashes=edge.assertion != "asserts",
-            arrows="to",
+        if edge.source not in positions or edge.target not in positions:
+            continue
+        a, b = positions[edge.source], positions[edge.target]
+        dashes = "" if edge.assertion == "asserts" else " stroke-dasharray=\"4 3\""
+        title = _escape(f"{edge.relation} - {edge.document} ({edge.field_name}): {edge.raw}")
+        parts.append(
+            f'<line x1="{a.x:.1f}" y1="{a.y:.1f}" x2="{b.x:.1f}" y2="{b.y:.1f}"{dashes}>'
+            f"<title>{title}</title></line>"
+        )
+    parts.append("</g>")
+
+    for key, node in sorted(graph.nodes.items()):
+        if key not in positions:
+            continue
+        p = positions[key]
+        group = node.entity_type or "unknown"
+        color = ENTITY_TYPE_COLORS.get(group, ENTITY_TYPE_COLORS["unknown"])
+        radius = 6 if node.page else 4
+        page_line = node.page or "(no wiki page of its own - a link target)"
+        title = _escape(f"{node.name} ({group})\n{page_line}")
+        parts.append(
+            f'<circle cx="{p.x:.1f}" cy="{p.y:.1f}" r="{radius}" fill="{color}">'
+            f"<title>{title}</title></circle>"
+        )
+        parts.append(
+            f'<text x="{p.x:.1f}" y="{p.y - radius - 3:.1f}" font-size="7.5" '
+            f'text-anchor="middle" fill="#1c1a17">{_escape(node.name)}</text>'
         )
 
-    net.set_options(json.dumps(_VIS_OPTIONS))
+    parts.append("</svg>")
+    return "".join(parts)
 
-    html = net.generate_html(notebook=False)
-    if _NETWORK_CTOR not in html:
-        raise RuntimeError(
-            "pyvis's generated HTML no longer contains the expected "
-            "network-construction line - the physics-freeze and search "
-            "wiring below silently would not apply. See ui/graph_view.py."
-        )
-    html = html.replace(_NETWORK_CTOR, _FREEZE_SNIPPET, 1)
-    html = html.replace(
-        '<div id="mynetwork" class="card-body"></div>',
-        _SEARCH_BAR_HTML + '<div id="mynetwork" class="card-body"></div>',
-        1,
+
+def legend_html() -> str:
+    """Inline-styled legend spans, standalone from `ui/render.py`'s own CSS -
+    the same reasoning `render_svg` follows: this page never depends on
+    anything not shipped inside it."""
+    swatches = "".join(
+        f'<span style="display:inline-block;width:0.7rem;height:0.7rem;'
+        f'border-radius:50%;background:{color};margin:0 0.35rem 0 0.9rem;'
+        f'vertical-align:middle;"></span>{group}'
+        for group, color in ENTITY_TYPE_COLORS.items()
     )
-    html = html.replace("drawGraph();", "drawGraph();\n" + _SEARCH_JS, 1)
-    return html
+    return (
+        '<div style="font-size:0.82rem;color:#8a8172;">'
+        f"{swatches}"
+        '<br>Larger dot = has its own wiki page. Dashed line = a denied or '
+        "secret claim, not an ordinary asserted fact."
+        "</div>"
+    )

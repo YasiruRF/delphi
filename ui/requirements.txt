@@ -1,14 +1,12 @@
 # UI team's own dependencies.
 #
-# Streamlit since 2026-08-31 (see docs/decisions.md ADR-025) - one Python
-# codebase for the whole demo surface, and native support for showing the
-# graph without hand-writing a Jinja/vis-network template (pyvis wraps
-# vis-network in pure Python instead - see ui/graph_view.py).
+# Rewritten 2026-09-08 (comparison dossier "Two Routers, One Corpus" ss4,
+# ported from Mithil's "Ashen Era Archive Assistant"): stdlib `http.server`
+# and hand-written HTML/SVG need nothing beyond the standard library - no
+# Streamlit, no pyvis, no Flask, no Jinja. This file is intentionally
+# empty of third-party packages.
 #
 # graph/, extraction/, and shared/ deps (PyYAML, python-dotenv, etc.) are
 # still required to run this - install extraction/requirements.txt and
 # graph/requirements.txt alongside this file. Docker packaging combines
 # all three.
-
-streamlit==1.62.0
-pyvis==0.3.2

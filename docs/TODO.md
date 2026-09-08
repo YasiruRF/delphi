@@ -1,6 +1,17 @@
 # Task checklist
 
-Updated 2026-08-31. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
+Updated 2026-09-08. Deadline: 9 Sep 2026, 11:30 PM (see the competition brief).
+
+## Follow-ups from ADR-027 (ported from the Mithil comparison)
+
+- [ ] Direction-override detection in `graph/src/graph_store/build.py` - a
+      cell's own verb wording (`parse_cell`'s `cell.verb`) overruling the
+      field name's declared direction. Deliberately not built alongside the
+      self-reference fix (ADR-027): needs a measured verb-to-relation
+      cross-check, not a guess. See the tracking GitHub issue.
+- [ ] Re-measure the template tier + F-031 guard against a genuinely blind
+      question set of this project's own, once one exists (per AGENT.md,
+      never fabricated after the router has already been built against it).
 
 ## Must do
 

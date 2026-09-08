@@ -5,6 +5,45 @@ Running log of what's actually been built, updated as work lands — see
 `extraction/PROGRESS.md` and `graph/PROGRESS.md`; this file is for
 whole-project milestones only.
 
+## 2026-09-08
+
+- **Ported the measured wins from a sister project's comparison, and
+  rebuilt `ui/` on the standard library.** A sister project (Mithil's
+  "Ashen Era Archive Assistant") ran this project's own router against a
+  55-question blind set neither team had seen while building either
+  router, and found its dominant failure was stopping one hop short and
+  confidently citing the intermediate node - a structurally perfect, fully
+  cited, wrong answer. See `docs/decisions.md` ADR-027 for the full
+  write-up. Landed:
+  - `graph/src/query/templates.py` - three hard-coded, high-precision
+    question shapes tried before the existing cue-based router, plus the
+    "does this answer cover the whole question?" guard
+    (`graph/src/query/cue_support.py::unconsumed_relations`) applied to
+    both tiers - the direct, measured fix for the failure above.
+  - `graph/src/entity_resolution/near_miss.py` - a typo now gets a
+    numbered, similarity-scored suggestion before the router ever spends a
+    model call on it.
+  - `graph/src/graph_store/{schema,build}.py` - a row resolving to a
+    page's own subject is now skipped and counted
+    (`Graph.self_references`), never silently added as a self-loop edge.
+  - `ui/` rewritten entirely on stdlib `http.server` - `ui/server.py`,
+    `render.py`, `view.py`, a hand-rolled deterministic force-directed
+    `graph_view.py` (static SVG, no JavaScript, no CDN). Replaces
+    Streamlit + pyvis; `ui/requirements.txt` is now empty. The live
+    processing terminal became a static post-answer trace block - a
+    deliberate, documented capability regression (no server-push in
+    stdlib `http.server`), not a silent one.
+  - 190 tests pass on the router/graph-store side (73 new/changed, every
+    pre-existing router/graph-store test unchanged in observable
+    behaviour); the UI rewrite is verified against a real running
+    `ThreadingHTTPServer` (`ui/tests/test_server.py`), not just unit-tested
+    in isolation.
+  - Not ported: direction-override detection (needs its own measurement,
+    tracked in `docs/TODO.md` and a GitHub issue rather than guessed at)
+    and Mithil's diagram-consistency/blind-eval-harness tooling (out of
+    scope - a blind question set fabricated after seeing the router has no
+    evidentiary value).
+
 ## 2026-09-02
 
 - **Found and fixed why the real running frontend still answered wiki-only**
